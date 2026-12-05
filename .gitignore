@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.log
+scan_test.parquet
+l2_shots.parquet
+.pytest_cache/
