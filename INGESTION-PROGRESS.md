@@ -73,3 +73,22 @@ Requirements: `INGESTION_REQUIREMENTS.md`. Earlier 10-shot IC2/Arraylake attempt
 - Signal reads from STFC fail from this machine because of icechunk#2442 (no fallback across
   resolved addresses). STFC now also has a dead IPv4 backend (130.246.179.222).
 - Next: rebuild on current `origin/ic3`, re-run the trial, re-ingest into a new prefix.
+
+## 2026-12-05: full level 2 ingested on IC3 3.0.0-alpha.1
+
+- Repo: `s3://em-sandbox-public/fair-mast-ic3/level2` (spec v3, built with `origin/ic3` @ aaf1e322).
+  Old-format `level2` was deleted first (all versions). Old-format `trial` still exists;
+  new trial is `fair-mast-ic3/trial2`.
+- 116 ingest commits + "Add archive summary" (`M3NWPX31RDN2H75NNXAG`) + index compaction
+  (`SRPCZND3ZKZVMYXN7M6G`).
+- Counted totals (root attrs): 11,573 shots · 178,973 groups · 5,422,629 arrays ·
+  8,336,649 virtual refs · 441.6 GB of source data referenced. They match `scan.parquet` exactly.
+- Batches took ~23 s per 100 shots (fetch from STFC is the bottleneck; write ~4 s, commit ~3.5 s,
+  flat across the whole run, unlike the old build).
+- Interruptions, all fixed in `ingest.py`: a LIST body error at 800 shots (per-shot retry), a
+  stalled catalog GET at startup (local `l2_shots.parquet`, 180 s fetch cap), and the Mac
+  sleeping (run under `caffeinate -i -s -w <pid>`).
+- Checks: `check_indexes.py` passes on the full repo (8 query shapes vs brute force, 7 s).
+  **Value validation (`validate.py`) is blocked from this machine by icechunk#2442**: Icechunk's
+  S3 client can't reach STFC through its dead backends. It passed on the old-format trial on
+  2026-12-04 with the same ref-writing code.
