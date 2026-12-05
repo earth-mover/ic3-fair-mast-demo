@@ -4,3 +4,4 @@ __pycache__/
 scan_test.parquet
 l2_shots.parquet
 .pytest_cache/
+.superpowers/

@@ -10,7 +10,15 @@ dependencies = [
     "pyarrow",
     "pandas",
     "numpy",
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "pytest",
 ]
 
 [tool.uv.sources]
 icechunk = { path = "/Volumes/build/worktrees/private-icechunk-ic3/icechunk-python", editable = false, package = true }
+
+[tool.pytest.ini_options]
+markers = ["network: needs S3/STFC access"]
+pythonpath = ["."]
