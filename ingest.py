@@ -70,12 +70,19 @@ def list_shots(store: S3Store) -> list[int]:
     return sorted(int(c.rsplit("/", 1)[-1].removesuffix(".zarr")) for c in res["common_prefixes"])
 
 
+LOCAL_META = Path(__file__).with_name("l2_shots.parquet")
+
+
 def load_shot_table(store: S3Store) -> dict[int, dict[str, Any]]:
+    """The FAIR-MAST shot catalog; a local copy (gitignored) is used when present, since a
+    stalled 12 MB GET from STFC once hung a run at startup."""
     import io
 
     import pyarrow.parquet as pq
 
-    df = pq.read_table(io.BytesIO(bytes(obs.get(store, META_PARQUET).bytes()))).to_pandas()
+    if not LOCAL_META.exists():
+        LOCAL_META.write_bytes(bytes(obs.get(store, META_PARQUET).bytes()))
+    df = pq.read_table(io.BytesIO(LOCAL_META.read_bytes())).to_pandas()
     return {int(r["shot_id"]): r for r in df.to_dict("records")}
 
 
@@ -283,7 +290,8 @@ async def run(args) -> None:
         for attempt in range(1, attempts + 1):
             try:
                 async with sem:
-                    return s, *(await fetch_shot(src, s))
+                    # hard cap: a stalled response body otherwise hangs forever
+                    return s, *(await asyncio.wait_for(fetch_shot(src, s), timeout=180))
             except Exception as e:  # noqa: BLE001
                 if attempt == attempts:
                     raise
