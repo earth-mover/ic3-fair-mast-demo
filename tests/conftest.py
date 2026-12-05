@@ -1,6 +1,6 @@
 import pytest
 
-TRIAL_URL = "s3://em-sandbox-public/fair-mast-ic3/trial"
+TRIAL_URL = "s3://em-sandbox-public/fair-mast-ic3/trial2"
 
 
 @pytest.fixture(scope="session")

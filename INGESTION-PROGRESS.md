@@ -61,3 +61,15 @@ Requirements: `INGESTION_REQUIREMENTS.md`. Earlier 10-shot IC2/Arraylake attempt
   `source_url`. 14 indexes on shot groups only (`where: node_type=group, path_glob=/*`).
 - Index semantics verified in source: list attrs index each element; naive ISO timestamps
   are read as UTC.
+
+## 2026-12-05: full run stopped at 7,400 / 11,573 shots
+
+- Stopped on purpose. The build used (`ic3` @ 94d62c4f) is 28 commits behind `origin/ic3`
+  (`aaf1e322`, 3.0.0-alpha.1), which has two IC3 format breaks (index kind/version, and indexes
+  holding missing values). `s3://em-sandbox-public/fair-mast-ic3/{trial,level2}` are in the
+  old format; `level2` holds 74 committed batches (shots 11766..23892).
+- Write time per 100-shot batch grew from ~6.5 s to ~45 s (commit 3 s → 8 s) by ~7,000 shots:
+  see `level2_log_old_format.csv`. Re-check this on the new build.
+- Signal reads from STFC fail from this machine because of icechunk#2442 (no fallback across
+  resolved addresses). STFC now also has a dead IPv4 backend (130.246.179.222).
+- Next: rebuild on current `origin/ic3`, re-run the trial, re-ingest into a new prefix.

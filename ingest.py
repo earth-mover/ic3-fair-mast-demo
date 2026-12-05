@@ -223,7 +223,7 @@ def open_or_create(url: str) -> ic.Repository:
         "license": "CC-BY-SA-4.0",
     })
     for name, vt, ptr in SHOT_INDEXES:
-        s.create_index(name, vt, ptr, where=SHOT_GROUPS)
+        s.create_index(name, vt, ptr, where=SHOT_GROUPS, index_missing=True)
     s.commit("Create repository, root group and shot indexes")
     return repo
 
@@ -234,17 +234,22 @@ async def write_shot(store: ic.IcechunkStore, shot: int, cm: dict, objects: dict
     group_doc = {"zarr_format": 3, "node_type": "group",
                  "attributes": shot_attrs(row, shot, diagnostics)}
     await store.set(f"{shot}/zarr.json", proto.buffer.from_bytes(json.dumps(group_doc).encode()))
-    # parents before children
-    for path in sorted(cm, key=lambda p: p.count("/")):
-        doc = {k: v for k, v in cm[path].items() if k != "consolidated_metadata"}
-        await store.set(f"{shot}/{path}/zarr.json", proto.buffer.from_bytes(json.dumps(doc).encode()))
-    n_refs = 0
-    for arr, specs in chunk_specs(shot, cm, objects).items():
-        if specs:
-            failed = await store.set_virtual_refs_async(f"/{shot}/{arr}", specs, validate_containers=True)
-            if failed:
-                raise ValueError(f"shot {shot}/{arr}: refs rejected {failed[:5]}")
-            n_refs += len(specs)
+    # Metadata level by level (parents before children), each level concurrently; then every
+    # array's refs concurrently. Sequential awaits were ~6x slower on the IC3 build.
+    docs = {p: {k: v for k, v in cm[p].items() if k != "consolidated_metadata"} for p in cm}
+    for depth in sorted({p.count("/") for p in docs}):
+        await asyncio.gather(*(
+            store.set(f"{shot}/{p}/zarr.json", proto.buffer.from_bytes(json.dumps(d).encode()))
+            for p, d in docs.items() if p.count("/") == depth
+        ))
+    specs = {a: sp for a, sp in chunk_specs(shot, cm, objects).items() if sp}
+    results = await asyncio.gather(*(
+        store.set_virtual_refs_async(f"/{shot}/{a}", sp, validate_containers=True) for a, sp in specs.items()
+    ))
+    for a, failed in zip(specs, results):
+        if failed:
+            raise ValueError(f"shot {shot}/{a}: refs rejected {failed[:5]}")
+    n_refs = sum(len(sp) for sp in specs.values())
     return n_refs
 
 
@@ -277,10 +282,18 @@ async def run(args) -> None:
         async with sem:
             return s, *(await fetch_shot(src, s))
 
-    for i in range(0, len(todo), args.batch):
-        batch = todo[i : i + args.batch]
+    batches = [todo[i : i + args.batch] for i in range(0, len(todo), args.batch)]
+
+    def start_fetch(b):
+        return asyncio.ensure_future(asyncio.gather(*(fetch(s) for s in b))) if b else None
+
+    # prefetch: the next batch is fetched from STFC while this one is written and committed
+    pending = start_fetch(batches[0] if batches else None)
+    done_shots = 0
+    for n, batch in enumerate(batches):
         t0 = time.time()
-        fetched = await asyncio.gather(*(fetch(s) for s in batch))
+        fetched = await pending
+        pending = start_fetch(batches[n + 1] if n + 1 < len(batches) else None)
         t1 = time.time()
         session = repo.writable_session("main")
         n_refs = 0
@@ -291,7 +304,8 @@ async def run(args) -> None:
         t3 = time.time()
         w.writerow([batch[0], len(batch), n_refs, f"{t1-t0:.1f}", f"{t2-t1:.1f}", f"{t3-t2:.1f}", snap])
         log.flush()
-        print(f"[{i + len(batch)}/{len(todo)}] shots {batch[0]}..{batch[-1]}: {n_refs} refs, "
+        done_shots += len(batch)
+        print(f"[{done_shots}/{len(todo)}] shots {batch[0]}..{batch[-1]}: {n_refs} refs, "
               f"fetch {t1-t0:.1f}s write {t2-t1:.1f}s commit {t3-t2:.1f}s", flush=True)
     log.close()
 
