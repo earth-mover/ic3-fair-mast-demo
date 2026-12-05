@@ -278,9 +278,19 @@ async def run(args) -> None:
 
     sem = asyncio.Semaphore(args.concurrency)
 
-    async def fetch(s: int):
-        async with sem:
-            return s, *(await fetch_shot(src, s))
+    async def fetch(s: int, attempts: int = 6):
+        # STFC occasionally breaks a response mid-body, which obstore's own retries don't cover
+        for attempt in range(1, attempts + 1):
+            try:
+                async with sem:
+                    return s, *(await fetch_shot(src, s))
+            except Exception as e:  # noqa: BLE001
+                if attempt == attempts:
+                    raise
+                wait = min(60, 2 ** attempt)
+                print(f"  shot {s}: fetch failed ({type(e).__name__}: {str(e).splitlines()[0][:100]}), "
+                      f"retry {attempt}/{attempts - 1} in {wait}s", flush=True)
+                await asyncio.sleep(wait)
 
     batches = [todo[i : i + args.batch] for i in range(0, len(todo), args.batch)]
 
