@@ -1,6 +1,7 @@
 # FAIR-MAST on Icechunk 3 — demo app design
 
-Date: 2026-12-04. Status: ready for approval (builder-checked).
+Date: 2026-12-04. Status: approved; **revised 2026-12-06 to browser-only** (see the revision
+section at the end, which overrides the server parts below).
 
 ## Intent
 
@@ -193,3 +194,48 @@ Signal plotting rules:
 - Which ~15 attrs count as "key facts", and the preset queries' exact thresholds (pick values
   that return tens to hundreds of shots on the full repo).
 - Error and empty states, logging, CLI flags beyond `--repo` and `--port`.
+
+## Revision 2026-12-06: browser-only (approach C), approved
+
+Approach C was ruled out because the IC3 JS bindings had no index queries. The current IC3 JS build
+has them (`query`, `queryCount`, `queryRecords`, `listIndexes`, `indexStats`, `ancestry`), so the
+app runs entirely in the browser: no server process. Proven in `spike/` against the full repo:
+open 30 ms, all 11,573 shot records 20 ms, history 10 ms, index queries ~10 ms, signal reads
+0.06–0.9 s straight from STFC with values matching the source.
+
+Unchanged: intent, goals 1–5, non-goals, anti-goals, the page layout, signal plotting rules,
+presets and the copy rules. Replaced: the Python server, its endpoints, and its startup.
+
+**Data access (all in the browser)**
+- Repo: `createFetchStorage("https://em-sandbox-public.s3.us-east-1.amazonaws.com/fair-mast-ic3/level2")`,
+  read-only session on `main`. Needs the bucket's CORS rule (applied 2026-12-05).
+- Virtual chunks: `setVirtualChunkStorage("s3://mast/", …)` on `https://s3.echo.stfc.ac.uk/mast`,
+  with `getObjectLastModified` replaced by a 1-byte ranged GET, because STFC allows CORS on GET
+  only. Refs carry Last-Modified checksums (`ingest.py --checksum last-modified`).
+- Startup: root group attrs (totals), `queryRecords({range:{index:"shot_id"}})` for the shot
+  table, `listIndexes()` + `indexStats()`, `ancestry({branch:"main"})`.
+- Queries: AND of conditions → `{and:[{eq:{index,value}}, {range:{index,lo,hi}}, …]}`, run with
+  `session.query`; the time shown is the measured query call.
+- Shot panel: diagnostics from `store.listDir`, signal metadata from each node's `zarr.json`;
+  values and dimension coordinates read with zarrita (zstd decodes in the browser).
+- Downsampling (≤ 5,000 points min/max, ≤ 400×400 heatmaps) moves into JS.
+
+**Files** *(my calls)*
+```
+web/index.html, web/app.js, web/style.css   no build step; ES modules
+web/vendor/icechunk/                        copied icechunk-js browser build (wasm + glue + fetch storage)
+scripts/vendor-icechunk-js.sh               refreshes web/vendor/icechunk from the IC3 worktree
+tests/test_web_smoke.py                     headless Chrome loads the page against the full repo
+```
+- Libraries from CDNs, pinned: zarrita 0.7.6 (jsDelivr), Plotly 2.35.2 (cdnjs).
+- Run locally: `uv run python -m http.server 8000 -d web`, open http://localhost:8000.
+  Any static host works later; hosting is out of scope for now.
+- The vendored build is committed (~13 MB) so the page runs from a clean checkout. It is the
+  `ic3-pre1` browser build; `ic3-pre2` has the same format.
+- `app/store.py` stays as the Python reader used by `validate.py`-style checks and its tests.
+
+**Testing** *(my call)*: the page sets `document.title` to `ready` or `error: …` once startup
+finishes, and exposes its state on `window.demo`. `tests/test_web_smoke.py` serves `web/`, runs
+headless Chrome with a query, a shot and a signal given in the URL (`?q=…&shot=…&signal=…`), and
+checks the totals, the query count against a brute-force count from the Python reader, the shot
+tree, and that the signal plotted. Needs network access and Chrome.
