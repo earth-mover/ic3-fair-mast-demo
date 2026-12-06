@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>probe</title>
+<script type="importmap">{"imports":{"@earthmover/icechunk":"/icechunk-js/web.mjs"}}</script></head>
+<body><pre id="out">running</pre><script type="module">
+const out={}; const log=(k,v)=>{out[k]=v;document.getElementById('out').textContent=JSON.stringify(out,null,1)}
+const short=(v,n=700)=>{const s=JSON.stringify(v,(k,x)=>typeof x==='bigint'?Number(x):x);return s&&s.length>n?s.slice(0,n)+'…':s}
+const t=()=>performance.now()
+try{
+ const {Repository}=await import('@earthmover/icechunk'); const {createFetchStorage}=await import('/icechunk-js/fetch-storage.mjs')
+ const repo=await Repository.open(createFetchStorage('https://em-sandbox-public.s3.us-east-1.amazonaws.com/fair-mast-ic3/level2'),null,{'s3://mast/':null})
+ const s=await repo.readonlySession({branch:'main'})
+ log('session_keys', Object.getOwnPropertyNames(Object.getPrototypeOf(s)).join(','))
+ log('listIndexes', short(await s.listIndexes()))
+ log('indexStats', short(await s.indexStats()))
+ let t0=t(); const anc=await repo.ancestry({branch:'main'}); log('ancestry_ms',Math.round(t()-t0))
+ log('ancestry_type', Object.prototype.toString.call(anc)); 
+ let arr = Array.isArray(anc)?anc: (anc[Symbol.asyncIterator]? await (async()=>{const a=[];for await(const x of anc)a.push(x);return a})(): anc)
+ log('ancestry_n', arr.length); log('ancestry_first2', short(arr.slice?.(0,2)))
+ t0=t(); const recs=await s.queryRecords({range:{index:'shot_id'}}); log('records_ms',Math.round(t()-t0))
+ log('records_n', recs.length); log('record0', short(recs[0],1500))
+ t0=t(); const root=await s.store.get('zarr.json'); log('root_get_ms',Math.round(t()-t0)); log('root', short(JSON.parse(new TextDecoder().decode(root)),900))
+ log('listDir_30421', short(await s.store.listDir('30421/'),400))
+ log('status','OK')
+}catch(e){log('status','ERROR');log('error',String(e?.stack??e).slice(0,1500))}
+document.title='DONE'
+</script></body></html>

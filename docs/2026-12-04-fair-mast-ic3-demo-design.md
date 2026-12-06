@@ -227,15 +227,17 @@ web/vendor/icechunk/                        copied icechunk-js browser build (wa
 scripts/vendor-icechunk-js.sh               refreshes web/vendor/icechunk from the IC3 worktree
 tests/test_web_smoke.py                     headless Chrome loads the page against the full repo
 ```
-- Libraries from CDNs, pinned: zarrita 0.7.6 (jsDelivr), Plotly 2.35.2 (cdnjs).
+- Libraries from CDNs, pinned: zarrita 0.7.6 and Plotly 2.35.2 (`plotly.js-dist-min`), both from
+  jsDelivr (cdnjs lists Plotly 2.35.2 but serves no files for it).
 - Run locally: `uv run python -m http.server 8000 -d web`, open http://localhost:8000.
   Any static host works later; hosting is out of scope for now.
 - The vendored build is committed (~13 MB) so the page runs from a clean checkout. It is the
-  `ic3-pre1` browser build; `ic3-pre2` has the same format.
+  `ic3-pre2` browser build.
 - `app/store.py` stays as the Python reader used by `validate.py`-style checks and its tests.
 
-**Testing** *(my call)*: the page sets `document.title` to `ready` or `error: …` once startup
-finishes, and exposes its state on `window.demo`. `tests/test_web_smoke.py` serves `web/`, runs
+**Testing** *(my call)*: the page sets `data-state="ready"` (or `"error"`) on `<html>` once
+startup finishes, and writes its state as JSON into a hidden `#demo-state` element (and
+`window.demo`). `tests/test_web_smoke.py` serves `web/`, runs
 headless Chrome with a query, a shot and a signal given in the URL (`?q=…&shot=…&signal=…`), and
 checks the totals, the query count against a brute-force count from the Python reader, the shot
 tree, and that the signal plotted. Needs network access and Chrome.

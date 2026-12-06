@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAIR-MAST on Icechunk 3</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+    "@earthmover/icechunk": "./vendor/icechunk/web.mjs",
+    "zarrita": "https://cdn.jsdelivr.net/npm/zarrita@0.7.6/+esm"
+} }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="title-row">
+    <h1>FAIR-MAST level 2 <span class="dim">· one Icechunk 3 store</span></h1>
+    <button id="history-btn" class="ghost" disabled>History</button>
+  </div>
+  <p id="totals" class="totals">Opening the store…</p>
+  <p id="store-line" class="store-line"></p>
+</header>
+
+<main class="grid">
+  <section class="panel query" aria-label="Query">
+    <h2>Query the shot indexes</h2>
+    <p class="hint">Conditions are combined with AND. Each runs against an Icechunk 3 index built from the FAIR-MAST shot catalog.</p>
+    <div id="conditions"></div>
+    <div class="row">
+      <button id="add-cond" class="ghost">+ condition</button>
+      <button id="run-query">Run query</button>
+      <button id="clear-query" class="ghost">Clear</button>
+    </div>
+    <h3>Presets</h3>
+    <div id="presets" class="presets"></div>
+    <details class="indexes">
+      <summary>Indexes in the store</summary>
+      <table id="index-table"><thead><tr><th>Index</th><th>Type</th><th>Entries</th></tr></thead><tbody></tbody></table>
+    </details>
+  </section>
+
+  <section class="panel results" aria-label="Results">
+    <div id="scatter" class="scatter"></div>
+    <p id="result-line" class="result-line"></p>
+    <div class="table-wrap">
+      <table id="results"><thead><tr>
+        <th>Shot</th><th>Date</th><th>Campaign</th><th class="num">Ip max (kA)</th><th>Heating</th><th class="num">NBI max (MW)</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <div id="pager" class="pager"></div>
+  </section>
+</main>
+
+<section id="shot" class="panel shot" aria-label="Shot" hidden>
+  <div class="shot-head">
+    <h2 id="shot-title"></h2>
+    <button id="shot-close" class="ghost" aria-label="Close shot">✕</button>
+  </div>
+  <dl id="facts" class="facts"></dl>
+  <div class="shot-body">
+    <nav id="tree" class="tree" aria-label="Diagnostics and signals"></nav>
+    <div class="plot-area">
+      <div id="plot" class="plot"></div>
+      <p id="plot-line" class="plot-line">Pick a signal to plot it. Values are read through the store's virtual references, straight from the STFC object store.</p>
+    </div>
+  </div>
+</section>
+
+<dialog id="history">
+  <div class="shot-head"><h2>History of <code>main</code></h2><button id="history-close" class="ghost" aria-label="Close history">✕</button></div>
+  <p class="hint">Every commit that built this store, newest first.</p>
+  <div class="table-wrap tall"><table id="history-table"><thead><tr><th>Snapshot</th><th>Written</th><th>Message</th></tr></thead><tbody></tbody></table></div>
+</dialog>
+
+<p id="error" class="error" hidden></p>
+<pre id="demo-state" hidden></pre>
+</body>
+</html>
