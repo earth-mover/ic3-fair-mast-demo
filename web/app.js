@@ -1,15 +1,11 @@
 // FAIR-MAST level 2 as one Icechunk 3 store, explored entirely in the browser.
-// The repo is read from S3; signal chunks are read through virtual refs from STFC.
-import { Repository, Storage, createFetchStorage } from '@earthmover/icechunk'
-import { fetchStorageBackend } from './vendor/icechunk/fetch-storage-backend.mjs'
-import * as zarr from 'zarrita'
+// The browser opens the store from S3 (summary, index queries, shot tree). Signal values come
+// from the demo server, which reads them through the virtual refs from STFC with IC3 Python.
+import { Repository, createFetchStorage } from '@earthmover/icechunk'
 
 const REPO_URL = 'https://em-sandbox-public.s3.us-east-1.amazonaws.com/fair-mast-ic3/level2'
 const REPO_S3 = 's3://em-sandbox-public/fair-mast-ic3/level2'
-const STFC = 'https://s3.echo.stfc.ac.uk/mast'
 const PAGE = 50
-const MAX_POINTS = 5000
-const MAX_SIDE = 400
 
 // index -> label and units for the query builder (types come from listIndexes)
 const LABELS = {
@@ -47,25 +43,10 @@ function setPublic(patch) { state.public = { ...(state.public ?? {}), phase: sta
 const ms = (t0) => Math.round(performance.now() - t0)
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
-// STFC allows CORS on GET only, so check Last-Modified with a 1-byte ranged GET instead of HEAD.
-function stfcStorage(base) {
-  const b = fetchStorageBackend(base)
-  b.getObjectLastModified = async (_err, path) => {
-    const url = `${base}/${path}`
-    const resp = await fetch(url, { headers: { Range: 'bytes=0-0' } })
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${url}`)
-    const lm = resp.headers.get('last-modified')
-    if (!lm) throw new Error(`No Last-Modified header: ${url}`)
-    return new Date(lm)
-  }
-  return Storage.newCustom(b)
-}
-
 // ------------------------------------------------------------------ startup
 async function open() {
   let t0 = performance.now()
-  const repo = await Repository.open(createFetchStorage(REPO_URL), null, { 's3://mast/': null })
-  await repo.setVirtualChunkStorage('s3://mast/', stfcStorage(STFC))
+  const repo = await Repository.open(createFetchStorage(REPO_URL), null, null)
   const session = await repo.readonlySession({ branch: 'main' })
   state.timings.open_ms = ms(t0)
 
@@ -308,7 +289,7 @@ async function openShot(id, signal) {
   $('tree').innerHTML = diags.map((d) => `<details data-diag="${esc(d)}"><summary>${esc(d)}</summary><ul><li class="dim">loading…</li></ul></details>`).join('')
   for (const det of $('tree').querySelectorAll('details')) det.addEventListener('toggle', () => det.open && loadDiag(det), { once: false })
   $('plot').innerHTML = ''
-  $('plot-line').textContent = 'Pick a signal to plot it. Values are read through the store\'s virtual references, straight from the STFC object store.'
+  $('plot-line').textContent = 'Pick a signal to plot it. Values are read through the store\'s virtual references from the STFC object store.'
   setPublic({ shot: s.shot_id, diagnostics: diags, signal: null })
   syncUrl()
   if (signal) {
@@ -336,99 +317,43 @@ async function loadDiag(det) {
   for (const b of det.querySelectorAll('button[data-signal]')) b.onclick = () => plotSignal(b.dataset.signal)
 }
 
-function toNumbers(data) {
-  if (data instanceof BigInt64Array || data instanceof BigUint64Array) return Float64Array.from(data, Number)
-  return data
-}
-
-function downsampleMinMax(x, y) {
-  const n = y.length
-  if (n <= MAX_POINTS) return [Array.from(x), Array.from(y)]
-  const buckets = Math.floor(MAX_POINTS / 2), xs = [], ys = []
-  for (let b = 0; b < buckets; b++) {
-    const s = Math.floor((b * n) / buckets), e = Math.floor(((b + 1) * n) / buckets)
-    let lo = -1, hi = -1
-    for (let i = s; i < e; i++) {
-      const v = y[i]
-      if (!Number.isFinite(v)) continue
-      if (lo < 0 || v < y[lo]) lo = i
-      if (hi < 0 || v > y[hi]) hi = i
-    }
-    if (lo < 0) { xs.push(x[s]); ys.push(null); continue }
-    for (const i of lo === hi ? [lo] : [Math.min(lo, hi), Math.max(lo, hi)]) { xs.push(x[i]); ys.push(y[i]) }
-  }
-  return [xs, ys]
-}
-
-async function readArray(path) {
-  const arr = await zarr.open(zarr.root(state.session.store).resolve(path), { kind: 'array' })
-  return { arr, ...(await zarr.get(arr)) }
-}
-
-async function coordFor(diagPath, dim, length) {
-  try {
-    const { data, shape } = await readArray(`${diagPath}/${dim}`)
-    if (shape.length === 1 && shape[0] === length && typeof data[0] !== 'string') return toNumbers(data)
-  } catch { /* no such coordinate */ }
-  return null
-}
-
 async function plotSignal(sig) {
   const [diag, name] = sig.split('/')
-  const diagPath = `/${state.shotId}/${diag}`
   for (const b of $('tree').querySelectorAll('button[data-signal]')) b.classList.toggle('sel', b.dataset.signal === sig)
   state.signal = sig
   syncUrl()
+  const shot = state.shotId
   $('plot-line').textContent = `Reading ${diag}/${name} through virtual refs from STFC…`
   try {
-    const meta = await nodeMeta(`${state.shotId}/${diag}/${name}`)
-    const dims = meta.dimension_names ?? meta.shape.map((_, i) => `dim_${i}`)
-    const units = meta.attributes?.units ?? ''
-    const nChunks = meta.shape.reduce((a, s, i) => a * Math.ceil(s / meta.chunk_grid.configuration.chunk_shape[i]), 1)
-    if (meta.data_type === 'string' || meta.data_type === 'variable_length_utf8' || meta.shape.length === 0 || meta.shape.length > 2) {
-      const why = meta.shape.length === 0 ? 'a scalar' : meta.shape.length > 2 ? `${meta.shape.length}-D` : 'text values'
-      $('plot').innerHTML = ''
-      $('plot-line').textContent = `${diag}/${name} is ${why}, so it is not plotted. Shape [${meta.shape.join('×')}], ${meta.data_type}.`
-      return setPublic({ signal: sig, plotted: false })
-    }
-    await plotlyReady
     const t0 = performance.now()
-    const { data, shape } = await readArray(`${diagPath}/${name}`)
-    const coords = await Promise.all(dims.map((d, i) => (d === name ? null : coordFor(diagPath, d, shape[i]))))
-    const readMs = ms(t0)
-    const y = toNumbers(data)
+    const [resp] = await Promise.all([fetch(`api/signal/${shot}/${encodeURIComponent(diag)}/${encodeURIComponent(name)}`), plotlyReady])
+    const p = await resp.json()
+    if (state.shotId !== shot || state.signal !== sig) return  // the user moved on
+    if (!resp.ok) throw new Error(p.detail ?? `HTTP ${resp.status}`)
+    const totalMs = ms(t0)
+    if (p.kind === 'none') {
+      $('plot').innerHTML = ''
+      $('plot-line').textContent = `${diag}/${name} is not plotted: ${p.reason}.`
+      return setPublic({ signal: sig, plotted: false, reason: p.reason })
+    }
     const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()
     const line = getComputedStyle(document.documentElement).getPropertyValue('--line').trim()
     const layout = {
       margin: { l: 64, r: 10, t: 30, b: 44 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
-      font: { color: ink, size: 12 }, title: { text: `Shot ${state.shotId} · ${diag}/${name}`, font: { size: 13 } },
-      xaxis: { title: dims[0], gridcolor: line }, yaxis: { title: units, gridcolor: line },
+      font: { color: ink, size: 12 }, title: { text: `Shot ${shot} · ${diag}/${name}`, font: { size: 13 } },
+      xaxis: { title: p.x_name, gridcolor: line },
+      yaxis: { title: p.kind === 'line' ? (p.units ?? '') : p.y_name, gridcolor: line },
     }
-    let detail
-    if (shape.length === 1) {
-      const x = coords[0] ?? Float64Array.from({ length: shape[0] }, (_, i) => i)
-      const [xs, ys] = downsampleMinMax(x, y)
-      Plotly.react('plot', [{ type: 'scattergl', mode: 'lines', x: xs, y: ys, line: { width: 1.2 } }], layout, { displaylogo: false, responsive: true })
-      detail = `${fmt.format(shape[0])} values${xs.length < shape[0] ? `, ${fmt.format(xs.length)} plotted (min/max per bucket)` : ''}`
-    } else {
-      // put a time-like dimension on x when there is one, the other on y
-      const [n0, n1] = shape
-      const ax = /time/i.test(dims[1]) && !/time/i.test(dims[0]) ? 1 : 0, ay = 1 - ax
-      const nx = shape[ax], ny = shape[ay], sx = Math.ceil(nx / MAX_SIDE), sy = Math.ceil(ny / MAX_SIDE)
-      const xc = coords[ax] ?? Float64Array.from({ length: nx }, (_, i) => i)
-      const yc = coords[ay] ?? Float64Array.from({ length: ny }, (_, i) => i)
-      const xi = [], yi = []
-      for (let i = 0; i < nx; i += sx) xi.push(i)
-      for (let j = 0; j < ny; j += sy) yi.push(j)
-      const at = (i, j) => (ax === 0 ? y[i * n1 + j] : y[j * n1 + i])
-      const z = yi.map((j) => xi.map((i) => { const v = at(i, j); return Number.isFinite(v) ? v : null }))
-      Plotly.react('plot', [{ type: 'heatmap', x: xi.map((i) => xc[i]), y: yi.map((j) => yc[j]), z, colorbar: { title: units } }],
-        { ...layout, xaxis: { title: dims[ax], gridcolor: line }, yaxis: { title: dims[ay], gridcolor: line } }, { displaylogo: false, responsive: true })
-      detail = `${fmt.format(n0)}×${fmt.format(n1)} values${sx > 1 || sy > 1 ? `, shown at ${xi.length}×${yi.length}` : ''}`
-    }
-    $('plot-line').textContent = `Read via virtual refs from the STFC object store (${STFC.replace('https://', '')}) in ${readMs} ms · ${nChunks} chunk${nChunks === 1 ? '' : 's'} · ${detail}`
-    setPublic({ signal: sig, plotted: true, shape, read_ms: readMs, n_finite: Array.from(y).filter(Number.isFinite).length })
+    const trace = p.kind === 'line'
+      ? { type: 'scattergl', mode: 'lines', x: p.x, y: p.y, line: { width: 1.2 } }
+      : { type: 'heatmap', x: p.x, y: p.y, z: p.z, colorbar: { title: p.units ?? '' } }
+    Plotly.react('plot', [trace], layout, { displaylogo: false, responsive: true })
+    const shape = p.kind === 'line' ? [p.y.length] : [p.z.length, p.z[0]?.length ?? 0]
+    const how = p.cached ? 'served from the demo server\'s cache' : `read in ${fmt.format(Math.round(p.read_ms))} ms`
+    $('plot-line').textContent = `Read through the store's virtual refs from the STFC object store (s3.echo.stfc.ac.uk) · ${p.n_chunks} chunk${p.n_chunks === 1 ? '' : 's'} ${how} · ${fmt.format(totalMs)} ms in total`
+    setPublic({ signal: sig, plotted: true, kind: p.kind, shape, read_ms: p.read_ms, total_ms: totalMs, cached: p.cached })
   } catch (e) {
+    if (state.signal !== sig) return
     $('plot').innerHTML = ''
     $('plot-line').textContent = `Could not read ${diag}/${name}: ${e.message ?? e}`
     setPublic({ signal: sig, plotted: false, error: String(e.message ?? e) })

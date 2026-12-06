@@ -1,23 +1,23 @@
-"""Load the browser app in headless Chrome against the full repo and check what it shows."""
+"""Load the app (served by the demo server) in headless Chrome against the full repo."""
 
-import functools
 import html
-import http.server
 import json
 import re
 import shutil
 import socket
 import subprocess
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
 import pytest
+import uvicorn
 
+from app.server import create_app
 from app.store import load_shot_table, open_repo
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-WEB = Path(__file__).resolve().parent.parent / "web"
 FULL_URL = "s3://em-sandbox-public/fair-mast-ic3/level2"
 
 pytestmark = [
@@ -28,14 +28,18 @@ pytestmark = [
 
 @pytest.fixture(scope="module")
 def server():
+    """The real demo server (static page + signal API) on a free port."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(WEB))
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    srv = uvicorn.Server(uvicorn.Config(create_app(FULL_URL), host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=srv.run, daemon=True).start()
+    for _ in range(300):
+        if srv.started:
+            break
+        time.sleep(0.1)
     yield f"http://127.0.0.1:{port}/"
-    httpd.shutdown()
+    srv.should_exit = True
 
 
 @pytest.fixture(scope="module")
@@ -75,10 +79,10 @@ def test_page_queries_and_plots_from_full_repo(server, full, tmp_path):
     assert s["shot"] == 30421
     assert {"summary", "thomson_scattering", "magnetics"} <= set(s["diagnostics"])
     assert s["signal"] == "summary/ip" and s["plotted"] is True
-    assert s["shape"] == [767] and s["n_finite"] == 767
+    assert s["kind"] == "line" and s["shape"] == [767]
 
 
 def test_page_plots_2d_signal(server, tmp_path):
     phase, s = page_state(server, tmp_path, shot=30421, signal="thomson_scattering/t_e")
     assert phase == "ready", s.get("error")
-    assert s["plotted"] is True and s["shape"] == [120, 283]
+    assert s["plotted"] is True and s["kind"] == "heatmap" and s["shape"] == [120, 283]

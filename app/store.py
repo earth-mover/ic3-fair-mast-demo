@@ -195,6 +195,9 @@ def signal_payload(da: xr.DataArray) -> dict:
         x, y = downsample_minmax(_axis(da, dim), np.asarray(da.values, dtype=float))
         out.update(kind="line", x=_json_list(x), y=_json_list(y), x_name=dim)
     elif da.ndim == 2:
+        # a time-like dimension goes on x when there is one
+        if "time" in str(da.dims[0]).lower() and "time" not in str(da.dims[1]).lower():
+            da = da.transpose()
         ydim, xdim = da.dims
         sy = max(1, math.ceil(da.sizes[ydim] / MAX_SIDE))
         sx = max(1, math.ceil(da.sizes[xdim] / MAX_SIDE))
@@ -205,7 +208,18 @@ def signal_payload(da: xr.DataArray) -> dict:
     return out
 
 
+def _coord(grp: zarr.Group, parent: str, dim: str, length: int) -> np.ndarray | None:
+    try:
+        c = grp[f"{parent}/{dim}" if parent else dim]
+    except KeyError:
+        return None
+    if isinstance(c, zarr.Array) and c.ndim == 1 and c.shape[0] == length and c.dtype.kind in "biuf":
+        return c[:]
+    return None
+
+
 def read_signal(session: ic.Session, shot_id: int, path: str) -> dict:
+    """Read one signal and its own dimension coordinates (not the whole diagnostic group)."""
     parent, _, name = path.rpartition("/")
     grp = _shot_group(session, shot_id)
     try:
@@ -215,8 +229,14 @@ def read_signal(session: ic.Session, shot_id: int, path: str) -> dict:
     if not isinstance(arr, zarr.Array):
         raise KeyError(f"{path!r} in shot {shot_id} is a group, not a signal")
     n_chunks = math.prod(math.ceil(s / c) for s, c in zip(arr.shape, arr.chunks)) if arr.shape else 1
+    dims = list(arr.metadata.dimension_names or [f"dim_{i}" for i in range(arr.ndim)])
     t = time.perf_counter()
-    ds = xr.open_zarr(session.store, group=f"{shot_id}/{parent}" if parent else str(shot_id), consolidated=False)
-    da = ds[name].load()
+    values = arr[...]
+    coords = {}
+    for d, n in zip(dims, arr.shape):
+        if d != name and (c := _coord(grp, parent, d, n)) is not None:
+            coords[d] = c
+    da = xr.DataArray(values, dims=dims, coords=coords, attrs=dict(arr.attrs), name=name)
+    da = xr.decode_cf(da.to_dataset())[name]  # _FillValue / scale_factor / time units, as open_zarr would
     read_ms = (time.perf_counter() - t) * 1e3
     return {**signal_payload(da), "read_ms": round(read_ms, 1), "n_chunks": n_chunks}

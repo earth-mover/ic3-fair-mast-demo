@@ -241,3 +241,21 @@ startup finishes, and writes its state as JSON into a hidden `#demo-state` eleme
 headless Chrome with a query, a shot and a signal given in the URL (`?q=…&shot=…&signal=…`), and
 checks the totals, the query count against a brute-force count from the Python reader, the shot
 tree, and that the signal plotted. Needs network access and Chrome.
+
+## Revision 2026-12-06 (later): signals through a small server
+
+The app has to work in other people's browsers. Reading signals in the browser doesn't: STFC's DNS
+lists a dead IPv4 address (and dead IPv6 ones), browsers try addresses in order, and a new connection
+that lands on the dead one stalls for 20–75 s (shot 29427 `thomson_scattering/n_e`: 30 s in Chrome,
+75 s in curl, 1.3 s in IC3 Python). A web page can't choose addresses, so signal reads move to a
+server we run, which reads with IC3 Python (`ic3-pre2` races the addresses).
+
+- `app/server.py` (FastAPI) serves `web/` and `GET /api/signal/{shot}/{path}` → the plot payload
+  from `app/store.read_signal` (1-D: ≤ 5,000 points min/max; 2-D: ≤ 400×400, time on x). 404 for an
+  unknown shot or signal. Small in-memory LRU of payloads. `GET /api/health`.
+- The browser still opens the store from S3 for the summary, index queries, shot tree and history.
+  It no longer talks to STFC, so the ranged-GET Last-Modified workaround and zarrita are gone.
+- `read_signal` reads only the requested array and its own dimension coordinates. Opening the
+  whole diagnostic group with xarray loaded every coordinate in it (magnetics: 20 s).
+- Measured cold reads through the server: 0.8–3 s per signal.
+- Run: `uv run python -m app.server`. Hosting it publicly is the next step (not yet decided).

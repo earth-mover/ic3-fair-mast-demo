@@ -87,3 +87,23 @@ def test_shot_tree_unknown(trial):
 def test_read_signal_unknown_path(trial):
     with pytest.raises(KeyError):
         read_signal(trial[1], 11780, "summary/nope")
+
+
+@pytest.mark.network
+def test_read_signal_does_not_open_whole_group(trial, monkeypatch):
+    # Opening a diagnostic group with xarray loads every coordinate in it (20 s for magnetics).
+    def boom(*a, **k):
+        raise AssertionError("read_signal opened the whole group with xr.open_zarr")
+    monkeypatch.setattr(xr, "open_zarr", boom)
+    p = read_signal(trial[1], 11780, "summary/ip")
+    assert p["kind"] == "line" and len(p["y"]) == 533
+
+
+@pytest.mark.network
+def test_read_signal_2d_matches_source(trial):
+    p = read_signal(trial[1], 11780, "equilibrium/f")  # stored (psi_norm, time)
+    ds = xr.open_zarr(validate.source_store(), group="level2/shots/11780.zarr/equilibrium", consolidated=False)
+    src = ds["f"].transpose("psi_norm", "time")
+    assert p["x_name"] == "time" and p["y_name"] == "psi_norm"
+    assert np.allclose(np.array(p["x"], dtype=float), src["time"].values)
+    assert np.allclose(np.array(p["z"], dtype=float), src.values, equal_nan=True)

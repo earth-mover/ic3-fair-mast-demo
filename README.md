@@ -9,18 +9,21 @@ All 11,573 FAIR-MAST level-2 shots as **one versioned Icechunk 3 store**:
   `l2_shots.parquet` catalog as attributes, and 14 Icechunk 3 indexes over them.
 - Built with the experimental Icechunk 3 at tag `ic3-pre2` of `earth-mover/private-icechunk-copy`.
 
-## The demo app (browser-only)
+## The demo app
 
 ```
-uv run python -m http.server 8000 -d web
+uv run python -m app.server          # http://localhost:8000
 ```
 
-Then open http://localhost:8000. The page opens the store straight from S3 and reads signals
-through the virtual refs straight from STFC, with no server beyond a static file host. State is
-kept in the URL (`?q=…&shot=…&signal=…`), so any view can be linked.
+The browser opens the store itself, straight from S3, for the summary, the index queries and the
+shot tree (via the icechunk-js browser build in `web/vendor/icechunk`). Signal values come from the
+server (`/api/signal/<shot>/<diagnostic>/<signal>`), which reads them through the virtual refs from
+STFC with IC3 Python. Browsers can't do that part reliably: STFC's DNS includes dead addresses, and a
+browser that tries one first stalls for 20–75 s, while the IC3 client (`ic3-pre2`) races the
+addresses. State is kept in the URL (`?q=…&shot=…&signal=…`), so any view can be linked.
 
-- `web/vendor/icechunk/` is the icechunk-js browser build (see `VERSION`). Refresh it with
-  `scripts/vendor-icechunk-js.sh` after `just js-build-browser release` in the IC3 checkout.
+- Refresh `web/vendor/icechunk` with `scripts/vendor-icechunk-js.sh` after
+  `just js-build-browser release` in the IC3 checkout.
 - `scripts/smoke.sh '<query string>'` loads the page in headless Chrome and prints its state.
 
 ## Building the store

@@ -7,8 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": {
-    "@earthmover/icechunk": "./vendor/icechunk/web.mjs",
-    "zarrita": "https://cdn.jsdelivr.net/npm/zarrita@0.7.6/+esm"
+    "@earthmover/icechunk": "./vendor/icechunk/web.mjs"
 } }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
@@ -64,7 +63,7 @@
     <nav id="tree" class="tree" aria-label="Diagnostics and signals"></nav>
     <div class="plot-area">
       <div id="plot" class="plot"></div>
-      <p id="plot-line" class="plot-line">Pick a signal to plot it. Values are read through the store's virtual references, straight from the STFC object store.</p>
+      <p id="plot-line" class="plot-line">Pick a signal to plot it. Values are read through the store's virtual references from the STFC object store.</p>
     </div>
   </div>
 </section>
