@@ -17,7 +17,10 @@
 <header class="top">
   <div class="title-row">
     <h1>FAIR-MAST level 2 <span class="dim">· one Icechunk 3 store</span></h1>
-    <button id="history-btn" class="ghost" disabled>History</button>
+    <div class="head-buttons">
+      <button id="tour-btn" class="ghost">Tour</button>
+      <button id="history-btn" class="ghost" disabled>History</button>
+    </div>
   </div>
   <p id="totals" class="totals">Opening the store…</p>
   <p id="store-line" class="store-line"></p>
@@ -59,6 +62,12 @@
   </section>
 </main>
 
+<section id="shot-empty" class="panel shot shot-empty" aria-label="Shot">
+  <p><b>Click any shot</b> in the plot or the table above to see its diagnostics and plot its time traces.
+  The traces are read on demand, through the store's virtual references, from the original FAIR-MAST files at STFC.</p>
+  <button id="example-btn" class="ghost">Show an example shot</button>
+</section>
+
 <section id="shot" class="panel shot" aria-label="Shot" hidden>
   <div class="shot-head">
     <h2 id="shot-title"></h2>
@@ -73,6 +82,23 @@
     </div>
   </div>
 </section>
+
+<dialog id="welcome" aria-labelledby="welcome-title">
+  <h2 id="welcome-title">FAIR-MAST level 2 as one Icechunk 3 store</h2>
+  <ol class="tour">
+    <li><b>One store, the whole archive.</b> All <span data-total="n_shots">all</span> level-2 shots are groups in a single
+      versioned Icechunk 3 store. The data stays in the original FAIR-MAST files at STFC; the store references it,
+      and nothing is copied. <b>History</b> lists the commits that built it.</li>
+    <li><b>Query the shots.</b> Combine conditions on the left, or pick a preset. Each query runs against an index
+      built from the FAIR-MAST shot catalog, and takes milliseconds.</li>
+    <li><b>Click a shot to see its time traces.</b> Any point in the plot or row in the table opens that shot below:
+      its catalog facts, its diagnostics, and a plot of any signal you pick.</li>
+  </ol>
+  <div class="row">
+    <button id="welcome-example">Show an example shot</button>
+    <button id="welcome-close" class="ghost">Explore on my own</button>
+  </div>
+</dialog>
 
 <dialog id="history">
   <div class="shot-head"><h2>History of <code>main</code></h2><button id="history-close" class="ghost" aria-label="Close history">✕</button></div>

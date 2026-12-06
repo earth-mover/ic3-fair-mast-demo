@@ -111,3 +111,14 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
   .tree { border-right: 0; max-height: 260px; }
   .cond { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+.head-buttons { display: flex; gap: 6px; }
+.shot-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap;
+  border-style: dashed; color: var(--dim); }
+.shot-empty p { margin: 0; max-width: 85ch; }
+.shot-empty b { color: var(--ink); }
+#welcome { width: min(620px, 94vw); }
+#welcome h2 { font-size: 17px; margin-bottom: 10px; }
+.tour { padding-left: 20px; margin: 0 0 14px; }
+.tour li { margin-bottom: 10px; }
+.result-line .click-hint { color: var(--dim); font-size: 13px; }

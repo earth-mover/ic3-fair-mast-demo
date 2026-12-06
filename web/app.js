@@ -49,6 +49,8 @@ const AXES = [
 ]
 const DEFAULT_AXES = { x: 'timestamp', y: 'nT_peak_current' }
 const axisByKey = (k) => AXES.find((a) => a.key === k) ?? AXES.find((a) => a.key === DEFAULT_AXES.y)
+const EXAMPLE = { shot: 30421, signal: 'thomson_scattering/t_e' }
+const WELCOME_KEY = 'fair-mast-ic3-welcome-seen'
 const CAMPAIGN_COLORS = { M5: '#1f77b4', M6: '#ff7f0e', M7: '#2ca02c', M8: '#d62728', M9: '#9467bd', Unknown: '#8c8c8c' }
 
 const $ = (id) => document.getElementById(id)
@@ -96,6 +98,7 @@ function renderHeader() {
   ].join(' · ')
   $('store-line').innerHTML = `<code>${REPO_S3}</code> · branch <code>main</code> at <code>${esc(state.session.snapshotId)}</code> · ${state.history.length} commits · opened in ${state.timings.open_ms} ms, ${fmt.format(state.shots.length)} shot records loaded in ${state.timings.load_ms} ms`
   $('history-btn').disabled = false
+  for (const el of document.querySelectorAll('[data-total]')) el.textContent = fmt.format(state.root[el.dataset.total])
 }
 
 // ------------------------------------------------------------------ query builder
@@ -241,9 +244,10 @@ async function runQuery(conds) {
   }
   state.matches = ids
   state.page = 0
-  $('result-line').innerHTML = conds.length === 0
+  const hint = ' <span class="click-hint">· click a shot to see its time traces</span>'
+  $('result-line').innerHTML = (conds.length === 0
     ? `All <b>${fmt.format(ids.length)}</b> shots. Add conditions or pick a preset to query the indexes.`
-    : `<b>${fmt.format(ids.length)}</b> shots match · index query took <b>${qms < 10 ? qms.toFixed(1) : Math.round(qms)} ms</b>`
+    : `<b>${fmt.format(ids.length)}</b> shots match · index query took <b>${qms < 10 ? qms.toFixed(1) : Math.round(qms)} ms</b>`) + hint
   await renderScatter()
   renderTable()
   syncUrl()
@@ -339,12 +343,13 @@ function factValue(k, v) {
   return Number.isInteger(v) ? v : +v.toPrecision(4)
 }
 
-async function openShot(id, signal) {
+async function openShot(id, signal, scroll = false) {
   const s = state.byId.get(Number(id))
   if (!s) return showError(`Shot ${id} is not in the store.`)
   state.shotId = s.shot_id
   state.signal = null
   $('shot').hidden = false
+  $('shot-empty').hidden = true
   $('shot-title').textContent = `Shot ${s.shot_id}`
   $('facts').innerHTML = FACTS.filter(([k]) => s[k] !== null && s[k] !== undefined && s[k] !== '')
     .map(([k, l]) => `<div><dt>${l}</dt><dd>${esc(factValue(k, s[k]))}</dd></div>`).join('')
@@ -363,7 +368,7 @@ async function openShot(id, signal) {
     if (det) { det.open = true; await loadDiag(det) }
     await plotSignal(signal)
   }
-  if (!signal) $('shot').scrollIntoView({ behavior: 'smooth', block: 'start' })
+  if (!signal || scroll) $('shot').scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 async function loadDiag(det) {
@@ -441,6 +446,17 @@ function syncUrl() {
   history.replaceState(null, '', p.toString() ? `?${p}` : location.pathname)
 }
 
+function welcomeSeen() {
+  try { return localStorage.getItem(WELCOME_KEY) === '1' } catch { return false }
+}
+function markWelcomeSeen() {
+  try { localStorage.setItem(WELCOME_KEY, '1') } catch { /* private mode: show it again next time */ }
+}
+function closeWelcome() {
+  markWelcomeSeen()
+  $('welcome').close()
+}
+
 function showError(msg) {
   $('error').hidden = false
   $('error').textContent = msg
@@ -463,8 +479,14 @@ async function main() {
     $('run-query').onclick = () => runQuery(readConditions()).catch((e) => showError(`Query failed: ${e.message ?? e}`))
     $('clear-query').onclick = () => { setConditions([]); runQuery([]) }
     $('results').tBodies[0].onclick = (e) => { const tr = e.target.closest('tr[data-shot]'); if (tr) openShot(tr.dataset.shot) }
-    $('shot-close').onclick = () => { $('shot').hidden = true; state.shotId = null; state.signal = null; renderTable(); renderScatter(); syncUrl() }
+    $('shot-close').onclick = () => { $('shot').hidden = true; $('shot-empty').hidden = false; state.shotId = null; state.signal = null; renderTable(); renderScatter(); syncUrl() }
     $('history-btn').onclick = () => $('history').showModal()
+    const example = () => openShot(EXAMPLE.shot, EXAMPLE.signal, true)
+    $('example-btn').onclick = example
+    $('welcome-example').onclick = () => { closeWelcome(); example() }
+    $('welcome-close').onclick = closeWelcome
+    $('welcome').addEventListener('cancel', () => markWelcomeSeen())
+    $('tour-btn').onclick = () => $('welcome').showModal()
     $('history-close').onclick = () => $('history').close()
 
     const p = new URLSearchParams(location.search)
@@ -477,6 +499,7 @@ async function main() {
     setPublic({ totals: state.root, n_records: state.shots.length, commits: state.history.length, timings: state.timings })
     await runQuery(conds)
     if (p.get('shot')) await openShot(p.get('shot'), p.get('signal'))
+    else if (p.get('tour') !== '0' && !welcomeSeen()) $('welcome').showModal()
     document.documentElement.dataset.state = 'ready'
   } catch (e) {
     state.phase = 'error'
