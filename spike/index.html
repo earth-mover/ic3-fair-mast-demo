@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>IC3 browser spike</title>
+<script type="importmap">
+{ "imports": {
+    "@earthmover/icechunk": "/icechunk-js/web.mjs",
+    "zarrita": "https://cdn.jsdelivr.net/npm/zarrita@0.7.6/+esm"
+} }
+</script>
+</head>
+<body>
+<pre id="out">running…</pre>
+<script type="module">
+// Throwaway spike: can the IC3 browser build open the FAIR-MAST repo, run index queries,
+// and read a signal through virtual refs straight from STFC?
+//   ?repo=<prefix under fair-mast-ic3/>   (default level2)
+//   ?shot=<id>&path=<diag/var>            (default 30421 summary/ip)
+const p = new URLSearchParams(location.search)
+const prefix = p.get('repo') ?? 'level2'
+const shot = p.get('shot') ?? '30421'
+const sigPath = p.get('path') ?? 'summary/ip'
+const out = {}
+const log = (k, v) => { out[k] = v; document.getElementById('out').textContent = JSON.stringify(out, null, 2) }
+const t = () => performance.now()
+
+try {
+  let t0 = t()
+  const { Repository, Storage } = await import('@earthmover/icechunk')
+  const { createFetchStorage } = await import('/icechunk-js/fetch-storage.mjs')
+  const { fetchStorageBackend } = await import('/icechunk-js/fetch-storage-backend.mjs')
+  // STFC's CORS allows GET only, so replace the HEAD with a 1-byte ranged GET.
+  const stfcStorage = (base) => {
+    const b = fetchStorageBackend(base)
+    b.getObjectLastModified = async (_err, path) => {
+      const resp = await fetch(`${base}/${path}`, { headers: { Range: 'bytes=0-0' } })
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${base}/${path}`)
+      const lm = resp.headers.get('last-modified')
+      if (!lm) throw new Error(`No Last-Modified header: ${base}/${path}`)
+      return new Date(lm)
+    }
+    return Storage.newCustom(b)
+  }
+  log('wasm_init_ms', Math.round(t() - t0))
+
+  t0 = t()
+  const base = p.has('proxy') ? new URL(`/s3/fair-mast-ic3/${prefix}`, location).href
+                             : `https://em-sandbox-public.s3.us-east-1.amazonaws.com/fair-mast-ic3/${prefix}`
+  const storage = createFetchStorage(base)
+  const repo = await Repository.open(storage, null, { 's3://mast/': null })
+  await repo.setVirtualChunkStorage('s3://mast/', stfcStorage('https://s3.echo.stfc.ac.uk/mast'))
+  const session = await repo.readonlySession({ branch: 'main' })
+  log('open_ms', Math.round(t() - t0))
+
+  t0 = t()
+  log('n_M9', await session.queryCount({ eq: { index: 'campaign', value: 'M9' } }))
+  log('n_thomson', await session.queryCount({ eq: { index: 'diagnostics', value: 'thomson_scattering' } }))
+  log('n_missing_heating', await session.queryCount({ missing: { index: 'heating' } }))
+  log('ip_ge_800_first5', await session.query({ range: { index: 'plasma_max_current', lo: 800 } }, 5))
+  log('query_ms', Math.round(t() - t0))
+
+  t0 = t()
+  const zarr = await import('zarrita')
+  const arr = await zarr.open(zarr.root(session.store).resolve(`/${shot}/${sigPath}`), { kind: 'array' })
+  const { data, shape } = await zarr.get(arr)
+  const vals = Array.from(data).filter(Number.isFinite)
+  log('signal', { shot, sigPath, shape, n_finite: vals.length, max: Math.max(...vals), first3: Array.from(data).slice(0, 3) })
+  log('signal_read_ms', Math.round(t() - t0))
+  log('status', 'OK')
+} catch (e) {
+  log('status', 'ERROR')
+  log('error', String(e?.stack ?? e).slice(0, 2000))
+}
+document.title = 'DONE'
+</script>
+</body>
+</html>

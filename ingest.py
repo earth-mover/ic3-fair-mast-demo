@@ -126,6 +126,9 @@ async def fetch_shot(store: S3Store, shot: int) -> tuple[dict, dict[str, dict]]:
     return cm, objects
 
 
+CHECKSUM = "last-modified"  # "etag" | "last-modified" | "none"; set from --checksum
+
+
 def chunk_specs(shot: int, cm: dict, objects: dict[str, dict]) -> dict[str, list[ic.VirtualChunkSpec]]:
     """Virtual chunk specs per array path (relative to the shot)."""
     arrays = {p for p, m in cm.items() if m["node_type"] == "array"}
@@ -151,7 +154,10 @@ def chunk_specs(shot: int, cm: dict, objects: dict[str, dict]) -> dict[str, list
                 location=base + key,
                 offset=0,
                 length=o["size"],
-                etag_checksum=o.get("e_tag"),
+                # Browsers can't read STFC's ETag (it isn't CORS-exposed) but can always read
+                # Last-Modified, so the browser app needs last-modified checksums.
+                etag_checksum=o.get("e_tag") if CHECKSUM == "etag" else None,
+                last_updated_at_checksum=o.get("last_modified") if CHECKSUM == "last-modified" else None,
             )
         )
     return specs
@@ -336,4 +342,7 @@ if __name__ == "__main__":
     ap.add_argument("--batch", type=int, default=100)
     ap.add_argument("--concurrency", type=int, default=32)
     ap.add_argument("--log", default="ingest_log.csv")
-    asyncio.run(run(ap.parse_args()))
+    ap.add_argument("--checksum", choices=["etag", "last-modified", "none"], default="last-modified")
+    args = ap.parse_args()
+    CHECKSUM = args.checksum
+    asyncio.run(run(args))

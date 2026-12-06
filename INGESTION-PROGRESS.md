@@ -92,3 +92,12 @@ Requirements: `INGESTION_REQUIREMENTS.md`. Earlier 10-shot IC2/Arraylake attempt
   **Value validation (`validate.py`) is blocked from this machine by icechunk#2442**: Icechunk's
   S3 client can't reach STFC through its dead backends. It passed on the old-format trial on
   2026-12-04 with the same ref-writing code.
+
+## 2026-12-05 — Browser-only reads proven (trial3)
+
+- CORS rule applied to `em-sandbox-public` (GET/HEAD from any origin, exposes ETag, Content-Range, Content-Length, Last-Modified).
+- STFC sends `Access-Control-Allow-Origin: *` on GET only: no `Expose-Headers`, so ETag is invisible to JS, and HEAD / preflight get no CORS headers (403).
+  - ETag-checksummed refs therefore can't be verified in a browser. New `ingest.py --checksum last-modified` (now the default) records `last_updated_at_checksum` instead.
+  - icechunk-js `fetchStorageBackend.getObjectLastModified` uses HEAD; the app overrides it with a `Range: bytes=0-0` GET (CORS-simple, Last-Modified is safelisted).
+- `fair-mast-ic3/trial3`: 30 shots, last-modified refs. Headless Chrome, with repo straight from S3 and chunks straight from STFC: open 30 ms, `/11780/summary/ip` read in 0.9 s; shape, max and first values match the source Zarr read via obstore.
+- The full `level2` still has ETag refs; it needs a re-ingest with `--checksum last-modified` for browser reads.
