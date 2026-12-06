@@ -54,7 +54,10 @@ ssh -i "$tmp/key" -o IdentitiesOnly=yes \
 remote=(ssh -o ControlPath="$tmp/cm" "ec2-user@$iid")
 
 # The service user (ic3demo) only reads: world-readable regardless of the checkout's permissions.
-rsync -az --delete --chmod=D755,Fa+r --filter='P .venv/' --filter='P __pycache__/' \
+# (Set on the staged copy: macOS's openrsync doesn't take --chmod D755,Fa+r. Excluded paths are kept by
+# --delete, so the instance's .venv survives.)
+chmod -R u=rwX,go=rX "$tmp/app"
+rsync -az --delete --exclude='.venv/' --exclude='__pycache__/' \
   -e "ssh -o ControlPath=$tmp/cm" "$tmp/app/" "ec2-user@$iid:$app_dir/"
 rsync -az -e "ssh -o ControlPath=$tmp/cm" "$tmp/Caddyfile" "ec2-user@$iid:/tmp/Caddyfile.new"
 
