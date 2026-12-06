@@ -41,8 +41,13 @@ const AXES = [
   { key: 'nbi_power_max', attr: 'nbi_power_max_power', label: 'NBI max (MW)' },
   { key: 'thomson_temp_max', attr: 'thomson_temp_max', label: 'Te max, Thomson (eV)' },
   { key: 'thomson_density_max', attr: 'thomson_density_max', label: 'ne max, Thomson (m⁻³)', log: true },
+  {
+    key: 'nT_peak_current', label: 'ne·Te at peak current (m⁻³·eV)', log: true,
+    get: (s) => (s.thomson_density_max_current ?? NaN) * (s.thomson_temp_max_current ?? NaN),
+    note: 'ne·Te is computed in the page from two catalog values: Thomson ne and Te at the time of peak plasma current. The catalog has no confinement time, so this is n·T, two of the three factors of the fusion triple product.',
+  },
 ]
-const DEFAULT_AXES = { x: 'timestamp', y: 'plasma_max_current' }
+const DEFAULT_AXES = { x: 'timestamp', y: 'nT_peak_current' }
 const axisByKey = (k) => AXES.find((a) => a.key === k) ?? AXES.find((a) => a.key === DEFAULT_AXES.y)
 const CAMPAIGN_COLORS = { M5: '#1f77b4', M6: '#ff7f0e', M7: '#2ca02c', M8: '#d62728', M9: '#9467bd', Unknown: '#8c8c8c' }
 
@@ -257,7 +262,7 @@ const plotlyReady = new Promise((resolve, reject) => {
 async function renderScatter() {
   await plotlyReady
   const ax = axisByKey(state.axes.x), ay = axisByKey(state.axes.y)
-  const val = (s, a) => { const v = s[a.attr]; return v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v)) || (a.log && v <= 0) ? null : v }
+  const val = (s, a) => { const v = a.get ? a.get(s) : s[a.attr]; return v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v)) || (a.log && v <= 0) ? null : v }
   const all = state.shots.filter((s) => val(s, ax) !== null && val(s, ay) !== null)
   const missing = state.shots.length - all.length
   const matched = new Set(state.matches)
@@ -289,6 +294,8 @@ async function renderScatter() {
     xaxis: axis(ax), yaxis: axis(ay),
   }, { displaylogo: false, responsive: true })
   $('axis-note').textContent = missing ? `${fmt.format(missing)} shots without a value for these variables are not shown.` : ''
+  $('axis-explain').textContent = [ay, ax].map((a) => a.note).filter(Boolean).join(' ')
+  $('axis-explain').hidden = !$('axis-explain').textContent
   const el = $('scatter')
   if (!el._wired) { el.on('plotly_click', (e) => openShot(e.points[0].customdata)); el._wired = true }
 }
