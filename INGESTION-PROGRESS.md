@@ -110,3 +110,11 @@ Requirements: `INGESTION_REQUIREMENTS.md`. Earlier 10-shot IC2/Arraylake attempt
 - 116 batches, 8,336,649 refs (same as the first full run). Logs: `level2_log.csv`, `level2_run_crash1.log` + `level2_run.log`; the old run's are `level2_log_etag.csv`, `level2_run_etag.log`.
 - finalize: 11,573 shots, 178,973 groups, 5,422,629 arrays, 8,336,649 refs, 441.6 GB of source; no mismatches. Summary commit `2H0787HQX8CXGEZC8HVG`, compaction `PHNJ7Q47NB9BYEYG7TW0`.
 - Browser spike on the full repo (headless Chrome, straight from S3 + STFC): open 30 ms, 4 index queries 50 ms; `summary/ip` for shots 11780, 20002, 30421 read in 0.06–0.9 s and match the source Zarr exactly. (Shot 20000 doesn't exist at source.)
+
+## 2026-12-06 — Python reads from STFC unblocked (ic3-pre2)
+
+- `ic3-pre2` tag (`721c1131`) = `ic3-pre1` format + the #2442 fix (earth-mover/private-icechunk-copy#20, merged into `ic3`). Same on-disk format, so no re-ingest needed.
+- Build worktree fast-forwarded to `ic3-pre2`; wheel rebuilt (22 min). The browser wasm is still the `ic3-pre1` build, which is fine since browsers handle dead addresses themselves.
+- Python virtual reads of `summary/ip` from the full `level2`: 1.1–2.8 s each, with no `/etc/hosts` workaround.
+- `pytest`: 23 passed (incl. `test_read_signal_matches_source`, previously hung).
+- `validate.py --n 5 --arrays 40`: 5 shots (12752, 18423, 22124, 22947, 25267): array sets match, 200 arrays' values match, summary datasets identical, index results consistent with attributes. Took 6.5 min.

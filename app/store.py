@@ -89,3 +89,134 @@ def run_query(session: ic.Session, q: dict) -> QueryResult:
     ms = (time.perf_counter() - t) * 1e3
     ids = sorted(shot_id_of(p) for p in paths)
     return QueryResult(count=len(ids), shot_ids=ids, ms=round(ms, 2))
+
+
+# ---------------------------------------------------------------- shot tree and signals
+import math  # noqa: E402
+
+import numpy as np  # noqa: E402
+import xarray as xr  # noqa: E402
+import zarr  # noqa: E402
+
+KEY_FACTS: list[str] = [
+    "shot_id", "timestamp", "campaign", "shot_program", "plasma_max_current",
+    "plasma_time_avg_current", "generic_min_q95", "heating", "nbi_power_max_power",
+    "thomson_temp_max", "thomson_density_max", "plasma_shape", "current_range",
+    "pellets", "preshot_description", "postshot_description", "shot_physicist",
+]
+MAX_POINTS = 5000
+MAX_SIDE = 400
+
+
+def _shot_group(session: ic.Session, shot_id: int) -> zarr.Group:
+    try:
+        return zarr.open_group(session.store, path=str(shot_id), mode="r")
+    except (FileNotFoundError, KeyError, zarr.errors.GroupNotFoundError) as e:
+        raise KeyError(f"shot {shot_id} not in repository") from e
+
+
+def shot_tree(session: ic.Session, shot_id: int) -> dict:
+    g = _shot_group(session, shot_id)
+    attrs = dict(g.attrs)
+    diags: dict[str, list[dict]] = {}
+    for path, node in g.members(max_depth=None):
+        top = path.split("/", 1)[0]
+        if not isinstance(node, zarr.Array):
+            diags.setdefault(top, [])
+            continue
+        a = node.attrs
+        diags.setdefault(top, []).append({
+            "name": path.rsplit("/", 1)[-1],
+            "path": path,
+            "shape": list(node.shape),
+            "dtype": str(node.dtype),
+            "units": a.get("units"),
+            "description": a.get("description"),
+            "dims": list(node.metadata.dimension_names or []),
+        })
+    return {
+        "shot_id": shot_id,
+        "facts": {k: attrs.get(k) for k in KEY_FACTS if attrs.get(k) is not None},
+        "attrs": attrs,
+        "diagnostics": [
+            {"name": d, "signals": sorted(sigs, key=lambda s: s["path"])}
+            for d, sigs in sorted(diags.items())
+        ],
+    }
+
+
+def downsample_minmax(x: np.ndarray, y: np.ndarray, max_points: int = MAX_POINTS) -> tuple[np.ndarray, np.ndarray]:
+    """Keep each bucket's min and max (in x order) so peaks survive downsampling."""
+    n = len(y)
+    if n <= max_points:
+        return x, y
+    keep: list[int] = []
+    for idx in np.array_split(np.arange(n), max_points // 2):
+        seg = y[idx]
+        if np.all(np.isnan(seg)):
+            keep.append(int(idx[0]))
+            continue
+        lo, hi = int(idx[np.nanargmin(seg)]), int(idx[np.nanargmax(seg)])
+        keep.extend(sorted({lo, hi}))
+    k = np.array(keep)
+    return x[k], y[k]
+
+
+def downsample_2d(z: np.ndarray, max_side: int = MAX_SIDE) -> np.ndarray:
+    return z[:: max(1, math.ceil(z.shape[0] / max_side)), :: max(1, math.ceil(z.shape[1] / max_side))]
+
+
+def _json_list(a: np.ndarray) -> list:
+    """ndarray -> nested lists with NaN/inf as None (strict JSON)."""
+    def clean(v):
+        if isinstance(v, list):
+            return [clean(i) for i in v]
+        if isinstance(v, float) and not math.isfinite(v):
+            return None
+        return v
+    return clean(np.asarray(a).tolist())
+
+
+def _axis(da: xr.DataArray, dim: str) -> np.ndarray:
+    if dim in da.coords and da.coords[dim].ndim == 1 and np.asarray(da.coords[dim]).dtype.kind in "biuf":
+        return np.asarray(da.coords[dim].values)
+    return np.arange(da.sizes[dim])
+
+
+def signal_payload(da: xr.DataArray) -> dict:
+    out = {"kind": "none", "x": None, "y": None, "z": None, "x_name": None, "y_name": None,
+           "units": da.attrs.get("units"), "reason": None}
+    if da.dtype.kind not in "biuf":
+        out["reason"] = f"{da.dtype} values are not plotted"
+    elif da.size == 0:
+        out["reason"] = "empty array"
+    elif da.ndim == 1:
+        dim = da.dims[0]
+        x, y = downsample_minmax(_axis(da, dim), np.asarray(da.values, dtype=float))
+        out.update(kind="line", x=_json_list(x), y=_json_list(y), x_name=dim)
+    elif da.ndim == 2:
+        ydim, xdim = da.dims
+        sy = max(1, math.ceil(da.sizes[ydim] / MAX_SIDE))
+        sx = max(1, math.ceil(da.sizes[xdim] / MAX_SIDE))
+        out.update(kind="heatmap", x=_json_list(_axis(da, xdim)[::sx]), y=_json_list(_axis(da, ydim)[::sy]),
+                   z=_json_list(downsample_2d(np.asarray(da.values, dtype=float))), x_name=xdim, y_name=ydim)
+    else:
+        out["reason"] = f"{da.ndim}-D arrays are not plotted"
+    return out
+
+
+def read_signal(session: ic.Session, shot_id: int, path: str) -> dict:
+    parent, _, name = path.rpartition("/")
+    grp = _shot_group(session, shot_id)
+    try:
+        arr = grp[path]
+    except KeyError as e:
+        raise KeyError(f"no signal {path!r} in shot {shot_id}") from e
+    if not isinstance(arr, zarr.Array):
+        raise KeyError(f"{path!r} in shot {shot_id} is a group, not a signal")
+    n_chunks = math.prod(math.ceil(s / c) for s, c in zip(arr.shape, arr.chunks)) if arr.shape else 1
+    t = time.perf_counter()
+    ds = xr.open_zarr(session.store, group=f"{shot_id}/{parent}" if parent else str(shot_id), consolidated=False)
+    da = ds[name].load()
+    read_ms = (time.perf_counter() - t) * 1e3
+    return {**signal_payload(da), "read_ms": round(read_ms, 1), "n_chunks": n_chunks}
