@@ -18,6 +18,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0; overflow-x: hidden; background: var(--bg); color: var(--ink);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -122,3 +123,9 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .tour { padding-left: 20px; margin: 0 0 14px; }
 .tour li { margin-bottom: 10px; }
 .result-line .click-hint { color: var(--dim); font-size: 13px; }
+
+.jump { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5;
+  box-shadow: 0 4px 16px rgb(0 0 0 / .25); padding: 7px 14px; }
+
+.plot-loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim);
+  border: 1px dashed var(--line); border-radius: 8px; font-size: 14px; }

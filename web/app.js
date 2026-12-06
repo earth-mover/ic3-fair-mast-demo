@@ -343,7 +343,7 @@ function factValue(k, v) {
   return Number.isInteger(v) ? v : +v.toPrecision(4)
 }
 
-async function openShot(id, signal, scroll = false) {
+async function openShot(id, signal) {
   const s = state.byId.get(Number(id))
   if (!s) return showError(`Shot ${id} is not in the store.`)
   state.shotId = s.shot_id
@@ -353,13 +353,18 @@ async function openShot(id, signal, scroll = false) {
   $('shot-title').textContent = `Shot ${s.shot_id}`
   $('facts').innerHTML = FACTS.filter(([k]) => s[k] !== null && s[k] !== undefined && s[k] !== '')
     .map(([k, l]) => `<div><dt>${l}</dt><dd>${esc(factValue(k, s[k]))}</dd></div>`).join('')
+  $('tree').innerHTML = '<p class="dim">Loading diagnostics…</p>'
+  $('plot').innerHTML = ''
+  $('plot-line').textContent = signal ? `Reading ${signal} through virtual refs from STFC…` : ''
+  // scroll first, so the click visibly does something before anything has loaded
+  $('shot').scrollIntoView({ behavior: 'smooth', block: 'start' })
   renderTable()
   renderScatter()
   const diags = (await state.session.store.listDir(`${s.shot_id}/`)).filter((n) => n !== 'zarr.json').sort()
+  if (state.shotId !== s.shot_id) return  // another shot was opened meanwhile
   $('tree').innerHTML = diags.map((d) => `<details data-diag="${esc(d)}"><summary>${esc(d)}</summary><ul><li class="dim">loading…</li></ul></details>`).join('')
   for (const det of $('tree').querySelectorAll('details')) det.addEventListener('toggle', () => det.open && loadDiag(det), { once: false })
-  $('plot').innerHTML = ''
-  $('plot-line').textContent = 'Pick a signal to plot it. Values are read through the store\'s virtual references from the STFC object store.'
+  if (!signal) $('plot-line').textContent = 'Open a diagnostic on the left and pick a signal to plot its time trace. Values are read through the store\'s virtual references from the STFC object store.'
   setPublic({ shot: s.shot_id, diagnostics: diags, signal: null })
   syncUrl()
   if (signal) {
@@ -368,7 +373,17 @@ async function openShot(id, signal, scroll = false) {
     if (det) { det.open = true; await loadDiag(det) }
     await plotSignal(signal)
   }
-  if (!signal || scroll) $('shot').scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+// a floating button back to the open shot whenever its panel is below the visible area
+function setupJumpToShot() {
+  const btn = $('jump-to-shot')
+  btn.onclick = () => $('shot').scrollIntoView({ behavior: 'smooth', block: 'start' })
+  new IntersectionObserver(([e]) => {
+    const below = !e.isIntersecting && e.boundingClientRect.top > 0
+    btn.hidden = !(below && state.shotId && !$('shot').hidden)
+    if (!btn.hidden) btn.textContent = `Shot ${state.shotId} is open below ↓`
+  }, { threshold: 0.05 }).observe($('shot'))
 }
 
 async function loadDiag(det) {
@@ -394,6 +409,8 @@ async function plotSignal(sig) {
   syncUrl()
   const shot = state.shotId
   $('plot-line').textContent = `Reading ${diag}/${name} through virtual refs from STFC…`
+  window.Plotly?.purge?.('plot')
+  $('plot').innerHTML = `<div class="plot-loading">Reading ${esc(diag)}/${esc(name)} for shot ${shot}…</div>`
   try {
     const t0 = performance.now()
     const [resp] = await Promise.all([fetch(`api/signal/${shot}/${encodeURIComponent(diag)}/${encodeURIComponent(name)}`), plotlyReady])
@@ -417,6 +434,7 @@ async function plotSignal(sig) {
     const trace = p.kind === 'line'
       ? { type: 'scattergl', mode: 'lines', x: p.x, y: p.y, line: { width: 1.2 } }
       : { type: 'heatmap', x: p.x, y: p.y, z: p.z, colorbar: { title: p.units ?? '' } }
+    $('plot').innerHTML = ''
     Plotly.react('plot', [trace], layout, { displaylogo: false, responsive: true })
     const shape = p.kind === 'line' ? [p.y.length] : [p.z.length, p.z[0]?.length ?? 0]
     const how = p.cached ? 'served from the demo server\'s cache' : `read in ${fmt.format(Math.round(p.read_ms))} ms`
@@ -481,12 +499,13 @@ async function main() {
     $('results').tBodies[0].onclick = (e) => { const tr = e.target.closest('tr[data-shot]'); if (tr) openShot(tr.dataset.shot) }
     $('shot-close').onclick = () => { $('shot').hidden = true; $('shot-empty').hidden = false; state.shotId = null; state.signal = null; renderTable(); renderScatter(); syncUrl() }
     $('history-btn').onclick = () => $('history').showModal()
-    const example = () => openShot(EXAMPLE.shot, EXAMPLE.signal, true)
+    const example = () => openShot(EXAMPLE.shot, EXAMPLE.signal)
     $('example-btn').onclick = example
     $('welcome-example').onclick = () => { closeWelcome(); example() }
     $('welcome-close').onclick = closeWelcome
     $('welcome').addEventListener('cancel', () => markWelcomeSeen())
     $('tour-btn').onclick = () => $('welcome').showModal()
+    setupJumpToShot()
     $('history-close').onclick = () => $('history').close()
 
     const p = new URLSearchParams(location.search)
