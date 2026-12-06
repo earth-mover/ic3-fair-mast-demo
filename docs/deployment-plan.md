@@ -1,6 +1,7 @@
 # Public deployment plan (not started)
 
-Status: proposed 2026-12-06, parked until the app UI is settled. Nothing has been created yet.
+Status: proposed 2026-12-06. Done so far: the London copy of the store (bucket `em-sandbox-public-eu`).
+Not yet created: the instance and the CloudFront distribution.
 
 ## Goal
 
@@ -11,7 +12,9 @@ with IC3 Python built from `ic3-pre2` (which races STFC's addresses; browsers ca
 ## Plan
 
 - **Where:** Earthmover AWS sandbox, account 202533535508 (SSO profile `sandbox-202533535508`),
-  us-east-1. Every resource tagged `BillingCategory=RnD`.
+  **eu-west-2 (London)**: STFC is at RAL in Oxfordshire and the most important visitors are in the UK,
+  so the server, the store and the visitors are all a few ms apart. Every resource tagged
+  `BillingCategory=RnD`.
 - **Server:** one EC2 instance, Graviton `t4g.small` (~$12/month), running
   `uv run python -m app.server --host 0.0.0.0 --port 8000` under systemd.
 - **IC3 wheel:** a Linux (aarch64) build of the private IC3 at `ic3-pre2`.
@@ -24,8 +27,9 @@ with IC3 Python built from `ic3-pre2` (which races STFC's addresses; browsers ca
     prefix list).
   - `/api/signal/*` responses can be cached (signals in a fixed snapshot never change); `/` and static
     files with short TTLs while iterating.
-- **Data access needs nothing new:** the repo is public-read on `em-sandbox-public` (CORS rule already
-  applied); STFC is public.
+- **Data access needs nothing new:** the store has been copied to `s3://em-sandbox-public-eu/fair-mast-ic3/level2`
+  (eu-west-2; public read, CORS rule, versioned, tagged) and validated; the app and server default to it.
+  STFC is public.
 - **Teardown:** delete the distribution, the instance, its security group (and any EBS volume).
 
 ## Open questions (for the user)

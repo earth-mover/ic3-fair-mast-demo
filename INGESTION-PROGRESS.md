@@ -118,3 +118,14 @@ Requirements: `INGESTION_REQUIREMENTS.md`. Earlier 10-shot IC2/Arraylake attempt
 - Python virtual reads of `summary/ip` from the full `level2`: 1.1–2.8 s each, with no `/etc/hosts` workaround.
 - `pytest`: 23 passed (incl. `test_read_signal_matches_source`, previously hung).
 - `validate.py --n 5 --arrays 40`: 5 shots (12752, 18423, 22124, 22947, 25267): array sets match, 200 arrays' values match, summary datasets identical, index results consistent with attributes. Took 6.5 min.
+
+## 2026-12-06 — Store copied to London (eu-west-2)
+
+- New bucket `em-sandbox-public-eu` (eu-west-2): public list/read policy, CORS rule as on `em-sandbox-public`,
+  versioning on, tags `Environment=sandbox`, `BillingCategory=RnD`.
+- `aws s3 sync` of `fair-mast-ic3/level2/`: 1,085 objects, 494,519,327 bytes, ~1.5 min; object tags
+  (`BillingCategory=RnD`) carried over. Same snapshot on `main` (`PHNJ7Q47NB9BYEYG7TW0`).
+- `validate.py --n 3 --arrays 30` against the copy: passed. Full test suite (34) passed with the app and
+  server pointed at it.
+- `ingest.LEVEL2_URL` is now the London copy; `make_storage` looks up each bucket's region. The us-east-1
+  copy is unchanged (not deleted).

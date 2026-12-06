@@ -3,8 +3,8 @@
 // from the demo server, which reads them through the virtual refs from STFC with IC3 Python.
 import { Repository, createFetchStorage } from '@earthmover/icechunk'
 
-const REPO_URL = 'https://em-sandbox-public.s3.us-east-1.amazonaws.com/fair-mast-ic3/level2'
-const REPO_S3 = 's3://em-sandbox-public/fair-mast-ic3/level2'
+const REPO_URL = 'https://em-sandbox-public-eu.s3.eu-west-2.amazonaws.com/fair-mast-ic3/level2'
+const REPO_S3 = 's3://em-sandbox-public-eu/fair-mast-ic3/level2'
 const PAGE = 50
 
 // index -> label and units for the query builder (types come from listIndexes)

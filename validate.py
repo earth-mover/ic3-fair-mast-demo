@@ -16,7 +16,7 @@ from icechunk.query import Eq, Range
 from obstore.store import S3Store
 from zarr.storage import ObjectStore
 
-from ingest import ENDPOINT, make_storage, repo_config
+from ingest import ENDPOINT, LEVEL2_URL, make_storage, repo_config
 
 import icechunk as ic
 
@@ -76,7 +76,7 @@ def main(url: str, n_shots: int, n_arrays: int, seed: int) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", default="s3://em-sandbox-public/fair-mast-ic3/level2")
+    ap.add_argument("--repo", default=LEVEL2_URL)
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--arrays", type=int, default=40)
     ap.add_argument("--seed", type=int, default=0)

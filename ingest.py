@@ -205,13 +205,20 @@ def sso_credentials() -> ic.S3StaticCredentials:
     )
 
 
+# The level-2 store lives in London (eu-west-2), next to STFC and the people who use it most.
+# The original copy (and the trial repos) are in em-sandbox-public, us-east-1.
+LEVEL2_URL = "s3://em-sandbox-public-eu/fair-mast-ic3/level2"
+BUCKET_REGIONS = {"em-sandbox-public": "us-east-1", "em-sandbox-public-eu": "eu-west-2"}
+
+
 def make_storage(url: str, anonymous: bool = False) -> ic.Storage:
     """`s3://bucket/prefix` (sandbox account, SSO creds; or anonymous, read-only) or a local path."""
     if url.startswith("s3://"):
         bucket, _, prefix = url.removeprefix("s3://").partition("/")
-        if anonymous:  # em-sandbox-public is world-readable
-            return ic.s3_storage(bucket=bucket, prefix=prefix, region="us-east-1", anonymous=True)
-        return ic.s3_storage(bucket=bucket, prefix=prefix, region="us-east-1",
+        region = BUCKET_REGIONS.get(bucket, "us-east-1")
+        if anonymous:  # both sandbox buckets are world-readable
+            return ic.s3_storage(bucket=bucket, prefix=prefix, region=region, anonymous=True)
+        return ic.s3_storage(bucket=bucket, prefix=prefix, region=region,
                              get_credentials=sso_credentials, scatter_initial_credentials=True,
                              # every object we create in the sandbox account must carry this tag
                              write_headers={"x-amz-tagging": "BillingCategory=RnD"})
@@ -336,7 +343,7 @@ async def run(args) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", default="s3://em-sandbox-public/fair-mast-ic3/level2")
+    ap.add_argument("--repo", default=LEVEL2_URL)
     ap.add_argument("--shots", type=int, nargs="*")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--batch", type=int, default=100)

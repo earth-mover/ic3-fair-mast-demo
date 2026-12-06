@@ -17,9 +17,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
 from app.store import open_repo, read_signal
+from ingest import LEVEL2_URL
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-DEFAULT_REPO = "s3://em-sandbox-public/fair-mast-ic3/level2"
+DEFAULT_REPO = LEVEL2_URL
 CACHE_SIZE = 256
 
 

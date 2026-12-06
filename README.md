@@ -1,7 +1,8 @@
 # FAIR-MAST level 2 on Icechunk 3
 
 All 11,573 FAIR-MAST level-2 shots as **one versioned Icechunk 3 store**:
-`s3://em-sandbox-public/fair-mast-ic3/level2` (public, anonymous read, us-east-1).
+`s3://em-sandbox-public-eu/fair-mast-ic3/level2` (public, anonymous read, eu-west-2 London).
+The original copy is at `s3://em-sandbox-public/fair-mast-ic3/level2` (us-east-1).
 
 - Every chunk is a virtual reference into the FAIR-MAST source Zarr stores at `s3://mast/level2/shots/`
   on `https://s3.echo.stfc.ac.uk`. No data is copied.

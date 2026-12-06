@@ -18,7 +18,7 @@ from app.server import create_app
 from app.store import load_shot_table, open_repo
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-FULL_URL = "s3://em-sandbox-public/fair-mast-ic3/level2"
+from ingest import LEVEL2_URL as FULL_URL  # noqa: E402
 
 pytestmark = [
     pytest.mark.network,
