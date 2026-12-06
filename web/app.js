@@ -42,12 +42,13 @@ const AXES = [
   { key: 'thomson_temp_max', attr: 'thomson_temp_max', label: 'Te max, Thomson (eV)' },
   { key: 'thomson_density_max', attr: 'thomson_density_max', label: 'ne max, Thomson (m⁻³)', log: true },
   {
-    key: 'nT_peak_current', label: 'ne·Te at peak current (m⁻³·eV)', log: true,
-    get: (s) => (s.thomson_density_max_current ?? NaN) * (s.thomson_temp_max_current ?? NaN),
-    note: 'ne·Te is computed in the page from two catalog values: Thomson ne and Te at the time of peak plasma current. The catalog has no confinement time, so this is n·T, two of the three factors of the fusion triple product.',
+    key: 'pe_peak_current', label: 'Peak electron pressure at peak current (kPa)', log: true,
+    // p_e = n_e k_B T_e; with T_e in eV, n_e T_e x 1.602e-19 is in Pa
+    get: (s) => (s.thomson_density_max_current ?? NaN) * (s.thomson_temp_max_current ?? NaN) * 1.602176634e-19 / 1e3,
+    note: 'Peak electron pressure is computed in the page as p = ne·Te from two catalog values: the Thomson maxima of ne and Te at the time of peak plasma current. The fusion triple product is this pressure times the energy confinement time, which the catalog does not have.',
   },
 ]
-const DEFAULT_AXES = { x: 'timestamp', y: 'nT_peak_current' }
+const DEFAULT_AXES = { x: 'timestamp', y: 'pe_peak_current' }
 const axisByKey = (k) => AXES.find((a) => a.key === k) ?? AXES.find((a) => a.key === DEFAULT_AXES.y)
 const EXAMPLE = { shot: 30421, signal: 'thomson_scattering/t_e' }
 const WELCOME_KEY = 'fair-mast-ic3-welcome-seen'
