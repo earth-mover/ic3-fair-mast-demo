@@ -302,7 +302,7 @@ async def run(args) -> None:
                 if attempt == attempts:
                     raise
                 wait = min(60, 2 ** attempt)
-                print(f"  shot {s}: fetch failed ({type(e).__name__}: {str(e).splitlines()[0][:100]}), "
+                print(f"  shot {s}: fetch failed ({type(e).__name__}: {(str(e).splitlines() or [repr(e)])[0][:100]}), "
                       f"retry {attempt}/{attempts - 1} in {wait}s", flush=True)
                 await asyncio.sleep(wait)
 

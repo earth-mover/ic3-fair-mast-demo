@@ -101,3 +101,12 @@ Requirements: `INGESTION_REQUIREMENTS.md`. Earlier 10-shot IC2/Arraylake attempt
   - icechunk-js `fetchStorageBackend.getObjectLastModified` uses HEAD; the app overrides it with a `Range: bytes=0-0` GET (CORS-simple, Last-Modified is safelisted).
 - `fair-mast-ic3/trial3`: 30 shots, last-modified refs. Headless Chrome, with repo straight from S3 and chunks straight from STFC: open 30 ms, `/11780/summary/ip` read in 0.9 s; shape, max and first values match the source Zarr read via obstore.
 - The full `level2` still has ETag refs; it needs a re-ingest with `--checksum last-modified` for browser reads.
+
+## 2026-12-05/06 — Full level2 re-ingested with Last-Modified checksums
+
+- Old ETag-ref `level2` deleted (1,422 object versions), re-ingested into the same prefix with `--checksum last-modified`.
+- STFC connects took 10–15 s today (DNS listed the dead 130.246.179.222 first; IPv6 addresses stall), so fetch was 35–80 s per 100 shots instead of ~27 s.
+- Crashed once at 1,500 shots: a fetch error with an empty message broke the retry log line (`str(e).splitlines()[0]`). Fixed; resumed cleanly from the committed shots.
+- 116 batches, 8,336,649 refs (same as the first full run). Logs: `level2_log.csv`, `level2_run_crash1.log` + `level2_run.log`; the old run's are `level2_log_etag.csv`, `level2_run_etag.log`.
+- finalize: 11,573 shots, 178,973 groups, 5,422,629 arrays, 8,336,649 refs, 441.6 GB of source; no mismatches. Summary commit `2H0787HQX8CXGEZC8HVG`, compaction `PHNJ7Q47NB9BYEYG7TW0`.
+- Browser spike on the full repo (headless Chrome, straight from S3 + STFC): open 30 ms, 4 index queries 50 ms; `summary/ip` for shots 11780, 20002, 30421 read in 0.06–0.9 s and match the source Zarr exactly. (Shot 20000 doesn't exist at source.)
