@@ -1,0 +1,25 @@
+name: ic3-fair-mast-demo
+description: The FAIR-MAST IC3 demo on one EC2 instance, behind Caddy (HTTPS, optional basic auth)
+backend:
+  # Shared state in the sandbox account (private, versioned bucket). Secrets: passphrase, kept in
+  # the macOS keychain as `ic3-fair-mast-demo-pulumi` (see the Justfile).
+  url: s3://em-sandbox-pulumi-state/ic3-fair-mast-demo?region=eu-west-2&awssdk=v2&profile=sandbox-202533535508
+runtime:
+  name: python
+  options:
+    toolchain: uv
+config:
+  aws:region:
+    value: eu-west-2
+  aws:allowedAccountIds:
+    value: ["202533535508"]
+  aws:defaultTags:
+    value:
+      tags:
+        Project: ic3-fair-mast-demo
+        Environment: sandbox
+        BillingCategory: RnD
+        ManagedBy: Pulumi
+        Owner: platform-team
+        MonitoringLevel: Standard
+        DrataExclude: "true"

@@ -1,0 +1,8 @@
+encryptionsalt: v1:t5LcA388KYM=:v1:CS9H3me77dLqGk8u:lOns78pcNK8ZHIJGUO/Y9SxMR+b18w==
+config:
+  ic3-fair-mast-demo:basicAuth: "true"
+  ic3-fair-mast-demo:basicAuthUser: demo
+  ic3-fair-mast-demo:basicAuthHash:
+    secure: v1:3MyX6X9JZRVDn2IF:3ydpwAqbdXMzWvUhtxuTRRrlV/VqcOKAHTUkOnExOcT7H/8tq0WJpxoi0NgvhG+F4plswUn+YsGBo3wWOFt098XbTuZgLo3Ojqil3g==
+  ic3-fair-mast-demo:basicAuthPassword:
+    secure: v1:HPjCNl5UZXuFHedt:kwYP3kXSPG2GydxObNXXDiCYVvKX/+xufolQLEceF13EWQm6

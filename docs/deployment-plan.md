@@ -1,7 +1,25 @@
 # Public deployment plan (not started)
 
-Status: proposed 2026-12-06. Done so far: the London copy of the store (bucket `em-sandbox-public-eu`).
-Not yet created: the instance and the CloudFront distribution.
+Status: **deployed 2026-12-06** following the `ic3-hls-demo` pattern (below). Instance up at
+https://51-24-244-173.sslip.io (basic auth). The sections after "As built" are the earlier proposal, kept
+for the record.
+
+## As built (Seba's ic3-hls-demo pattern, in eu-west-2)
+
+- `infra/`: Pulumi (Python, uv) stack `sandbox`, adapted from `earth-mover/ic3-hls-demo/infra`:
+  one `m7i.large` Amazon Linux 2023 instance in the default VPC, Elastic IP, Caddy serving
+  `https://<eip>.sslip.io` (Let's Encrypt) and proxying to `python -m app.server` on 127.0.0.1:8000
+  (systemd `ic3-fair-mast-demo`, `MemoryMax=7G`), SSH only through an EC2 Instance Connect Endpoint,
+  IMDSv2, an instance role that can only read the store's prefix. Default tags as in Seba's stacks.
+- Differences from Seba's: region eu-west-2; read-only role; **basic auth is a stack setting applied by
+  `just deploy`** (it writes the Caddyfile), so `just auth false` opens it up without replacing the instance.
+- State: S3 backend `s3://em-sandbox-pulumi-state/ic3-fair-mast-demo` (private, versioned, eu-west-2),
+  set in `infra/Pulumi.yaml`. Secrets use a passphrase kept in the macOS keychain
+  (`ic3-fair-mast-demo-pulumi`); the basic-auth password is in the keychain too
+  (`ic3-fair-mast-demo-basic-auth`), and in the stack as an encrypted secret.
+- Wheel: `just build-wheel` (manylinux_2_28 x86_64 in Docker, Seba's image and pins; caches on
+  `/Volumes/build`). App: `just deploy`. Other recipes: `just preview|up|url|ssh|auth`.
+- Teardown: `pulumi -C infra destroy --stack sandbox` (then the state bucket, if nothing else uses it).
 
 ## Goal
 
