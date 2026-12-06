@@ -31,11 +31,24 @@ const FACTS = [
   ['shot_physicist', 'Physicist'], ['preshot_description', 'Pre-shot notes'],
   ['postshot_description', 'Post-shot notes'],
 ]
+// variables the scatter can plot: attribute on each shot group, label, log axis
+const AXES = [
+  { key: 'timestamp', attr: 'timestamp', label: 'Shot date', date: true },
+  { key: 'shot_id', attr: 'shot_id', label: 'Shot number' },
+  { key: 'plasma_max_current', attr: 'plasma_max_current', label: 'Ip max (kA)' },
+  { key: 'plasma_time_avg_current', attr: 'plasma_time_avg_current', label: 'Ip time-avg (kA)' },
+  { key: 'min_q95', attr: 'generic_min_q95', label: 'Min q95' },
+  { key: 'nbi_power_max', attr: 'nbi_power_max_power', label: 'NBI max (MW)' },
+  { key: 'thomson_temp_max', attr: 'thomson_temp_max', label: 'Te max, Thomson (eV)' },
+  { key: 'thomson_density_max', attr: 'thomson_density_max', label: 'ne max, Thomson (m⁻³)', log: true },
+]
+const DEFAULT_AXES = { x: 'timestamp', y: 'plasma_max_current' }
+const axisByKey = (k) => AXES.find((a) => a.key === k) ?? AXES.find((a) => a.key === DEFAULT_AXES.y)
 const CAMPAIGN_COLORS = { M5: '#1f77b4', M6: '#ff7f0e', M7: '#2ca02c', M8: '#d62728', M9: '#9467bd', Unknown: '#8c8c8c' }
 
 const $ = (id) => document.getElementById(id)
 const fmt = new Intl.NumberFormat('en-GB')
-const state = { phase: 'loading', timings: {} }
+const state = { phase: 'loading', timings: {}, axes: { ...DEFAULT_AXES } }
 window.demo = state
 
 function publish() { $('demo-state').textContent = JSON.stringify(state.public ?? { phase: state.phase }) }
@@ -95,6 +108,30 @@ function choicesFor(name) {
 }
 const indexAttr = (name) => indexByName(name).selector.replace(/^\//, '')
 
+// catalog range of an indexed numeric/date attribute: min, median, max (cached)
+const statsCache = new Map()
+function statsFor(name) {
+  if (statsCache.has(name)) return statsCache.get(name)
+  const attr = indexAttr(name)
+  const vt = indexByName(name).valueType
+  let vals = state.shots.map((s) => s[attr]).filter((v) => v !== null && v !== undefined && v !== '')
+  if (vt !== 'timestamp') vals = vals.filter((v) => typeof v === 'number' && Number.isFinite(v))
+  vals.sort((a, b) => (vt === 'timestamp' ? String(a).localeCompare(String(b)) : a - b))
+  const st = vals.length ? { min: vals[0], median: vals[Math.floor(vals.length / 2)], max: vals.at(-1), n: vals.length } : null
+  statsCache.set(name, st)
+  return st
+}
+const sig2 = (v) => (v === 0 ? 0 : Number(v.toPrecision(2)))
+const fmtVal = (v, vt) => (vt === 'timestamp' ? String(v).slice(0, 10)
+  : Math.abs(v) >= 1e6 ? v.toExponential(2) : fmt.format(vt === 'int64' ? v : +v.toPrecision(3)))
+function defaultsFor(name) {
+  const vt = indexByName(name).valueType, st = statsFor(name)
+  if (!st) return {}
+  if (vt === 'timestamp') return { lo: String(st.median).slice(0, 10), hi: String(st.max).slice(0, 10) }
+  if (vt === 'int64') return { lo: st.median, hi: st.max }
+  return { lo: sig2(st.median), hi: sig2(st.max) }
+}
+
 function addCondition(c = {}) {
   const row = document.createElement('div')
   row.className = 'cond'
@@ -107,10 +144,12 @@ function addCondition(c = {}) {
   const del = Object.assign(document.createElement('button'), { className: 'ghost', textContent: '✕', title: 'Remove condition' })
   del.onclick = () => row.remove()
 
+  const range = Object.assign(document.createElement('div'), { className: 'range' })
   const build = (init = {}) => {
     const vt = indexByName(idx.value).valueType
     op.innerHTML = ''
     vals.innerHTML = ''
+    range.textContent = ''
     if (isChoice(vt)) {
       op.add(new Option('=', 'eq'))
       const sel = document.createElement('select')
@@ -122,19 +161,29 @@ function addCondition(c = {}) {
       const type = vt === 'timestamp' ? 'date' : 'number'
       const lo = Object.assign(document.createElement('input'), { type, step: 'any', placeholder: 'from' })
       const hi = Object.assign(document.createElement('input'), { type, step: 'any', placeholder: 'to' })
+      const d = defaultsFor(idx.value)
       if (init.eq !== undefined) { op.value = 'eq'; lo.value = init.eq }
       else if (init.lo !== undefined && init.hi !== undefined) { op.value = 'between'; lo.value = init.lo; hi.value = init.hi }
       else if (init.hi !== undefined) { op.value = 'lt'; lo.value = init.hi }
       else if (init.lo !== undefined) { op.value = 'ge'; lo.value = init.lo }
-      const sync = () => { hi.hidden = op.value !== 'between'; lo.placeholder = op.value === 'between' ? 'from' : 'value' }
+      else { op.value = 'ge'; lo.value = d.lo ?? '' }
+      const sync = () => {
+        hi.hidden = op.value !== 'between'
+        lo.placeholder = op.value === 'between' ? 'from' : 'value'
+        if (op.value === 'between' && hi.value === '') hi.value = d.hi ?? ''
+      }
       op.onchange = sync
       sync()
       vals.append(lo, hi)
+      const st = statsFor(idx.value)
+      if (st) {
+        range.textContent = `In the catalog: ${fmtVal(st.min, vt)} to ${fmtVal(st.max, vt)}, median ${fmtVal(st.median, vt)} (${fmt.format(st.n)} shots have a value)`
+      }
     }
   }
   idx.onchange = () => build()
   build(c)
-  row.append(idx, op, vals, del)
+  row.append(idx, op, vals, del, range)
   $('conditions').append(row)
 }
 
@@ -207,42 +256,50 @@ const plotlyReady = new Promise((resolve, reject) => {
 
 async function renderScatter() {
   await plotlyReady
+  const ax = axisByKey(state.axes.x), ay = axisByKey(state.axes.y)
+  const val = (s, a) => { const v = s[a.attr]; return v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v)) || (a.log && v <= 0) ? null : v }
+  const all = state.shots.filter((s) => val(s, ax) !== null && val(s, ay) !== null)
+  const missing = state.shots.length - all.length
   const matched = new Set(state.matches)
-  const all = state.shots
-  const base = {
+  const show = (v, a) => (a.date ? String(v).slice(0, 10) : fmtVal(v, a.key === 'shot_id' ? 'int64' : 'float64'))
+  const hover = (s) => `Shot ${s.shot_id} · ${s.campaign}<br>${ay.label}: ${show(val(s, ay), ay)}<br>${ax.label}: ${show(val(s, ax), ax)}`
+  const trace = (ss, extra) => ({
     type: 'scattergl', mode: 'markers', hoverinfo: 'text',
-    x: all.map((s) => s.timestamp), y: all.map((s) => s.plasma_max_current),
-    text: all.map((s) => `Shot ${s.shot_id}`), customdata: all.map((s) => s.shot_id),
-    marker: { size: 4, color: 'rgba(128,128,128,0.18)' }, name: 'all shots', showlegend: true,
-  }
-  const traces = [base]
-  const showMatches = state.conds?.length > 0
-  if (showMatches) {
+    x: ss.map((s) => val(s, ax)), y: ss.map((s) => val(s, ay)), text: ss.map(hover), customdata: ss.map((s) => s.shot_id), ...extra,
+  })
+  const traces = []
+  if (state.conds?.length > 0) {
+    traces.push(trace(all, { name: 'all shots', marker: { size: 4, color: 'rgba(128,128,128,0.18)' } }))
     const groups = {}
     for (const s of all) if (matched.has(s.shot_id)) (groups[s.campaign] ??= []).push(s)
-    for (const [c, ss] of Object.entries(groups).sort()) {
-      traces.push({
-        type: 'scattergl', mode: 'markers', name: c, hoverinfo: 'text',
-        x: ss.map((s) => s.timestamp), y: ss.map((s) => s.plasma_max_current),
-        text: ss.map((s) => `Shot ${s.shot_id} · ${c} · ${s.plasma_max_current?.toFixed(0)} kA`),
-        customdata: ss.map((s) => s.shot_id), marker: { size: 6, color: CAMPAIGN_COLORS[c] ?? '#555' },
-      })
-    }
+    for (const [c, ss] of Object.entries(groups).sort()) traces.push(trace(ss, { name: c, marker: { size: 6, color: CAMPAIGN_COLORS[c] ?? '#555' } }))
   } else {
-    base.marker.color = all.map((s) => CAMPAIGN_COLORS[s.campaign] ?? '#555')
-    base.marker.opacity = 0.55
-    base.text = all.map((s) => `Shot ${s.shot_id} · ${s.campaign}`)
-    base.name = 'all shots (coloured by campaign)'
+    const groups = {}
+    for (const s of all) (groups[s.campaign] ??= []).push(s)
+    for (const [c, ss] of Object.entries(groups).sort()) traces.push(trace(ss, { name: c, marker: { size: 4, opacity: 0.55, color: CAMPAIGN_COLORS[c] ?? '#555' } }))
   }
+  const sel = state.shotId && all.find((s) => s.shot_id === state.shotId)
+  if (sel) traces.push(trace([sel], { name: `shot ${sel.shot_id}`, marker: { size: 13, color: 'rgba(0,0,0,0)', line: { width: 2, color: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() } } }))
   const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()
   const line = getComputedStyle(document.documentElement).getPropertyValue('--line').trim()
+  const axis = (a) => ({ title: a.label, gridcolor: line, type: a.date ? 'date' : a.log ? 'log' : 'linear', ...(a.log ? { exponentformat: 'power' } : {}) })
   Plotly.react('scatter', traces, {
-    margin: { l: 56, r: 10, t: 10, b: 40 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
-    font: { color: ink, size: 12 }, legend: { orientation: 'h', y: 1.08 },
-    xaxis: { title: 'Shot date', gridcolor: line }, yaxis: { title: 'Ip max (kA)', gridcolor: line },
+    margin: { l: 64, r: 10, t: 10, b: 44 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { color: ink, size: 12 }, legend: { orientation: 'h', y: 1.1 }, uirevision: `${ax.key}|${ay.key}`,
+    xaxis: axis(ax), yaxis: axis(ay),
   }, { displaylogo: false, responsive: true })
+  $('axis-note').textContent = missing ? `${fmt.format(missing)} shots without a value for these variables are not shown.` : ''
   const el = $('scatter')
   if (!el._wired) { el.on('plotly_click', (e) => openShot(e.points[0].customdata)); el._wired = true }
+}
+
+function setupAxes() {
+  for (const [id, which] of [['x-axis', 'x'], ['y-axis', 'y']]) {
+    const sel = $(id)
+    for (const a of AXES) if (which === 'x' || !a.date) sel.add(new Option(a.label, a.key))
+    sel.value = state.axes[which]
+    sel.onchange = () => { state.axes[which] = sel.value; renderScatter(); syncUrl() }
+  }
 }
 
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '')
@@ -285,6 +342,7 @@ async function openShot(id, signal) {
   $('facts').innerHTML = FACTS.filter(([k]) => s[k] !== null && s[k] !== undefined && s[k] !== '')
     .map(([k, l]) => `<div><dt>${l}</dt><dd>${esc(factValue(k, s[k]))}</dd></div>`).join('')
   renderTable()
+  renderScatter()
   const diags = (await state.session.store.listDir(`${s.shot_id}/`)).filter((n) => n !== 'zarr.json').sort()
   $('tree').innerHTML = diags.map((d) => `<details data-diag="${esc(d)}"><summary>${esc(d)}</summary><ul><li class="dim">loading…</li></ul></details>`).join('')
   for (const det of $('tree').querySelectorAll('details')) det.addEventListener('toggle', () => det.open && loadDiag(det), { once: false })
@@ -371,6 +429,8 @@ function syncUrl() {
   if (state.conds?.length) p.set('q', JSON.stringify(state.conds))
   if (state.shotId && !$('shot').hidden) p.set('shot', state.shotId)
   if (state.signal) p.set('signal', state.signal)
+  if (state.axes.x !== DEFAULT_AXES.x) p.set('x', state.axes.x)
+  if (state.axes.y !== DEFAULT_AXES.y) p.set('y', state.axes.y)
   history.replaceState(null, '', p.toString() ? `?${p}` : location.pathname)
 }
 
@@ -396,11 +456,14 @@ async function main() {
     $('run-query').onclick = () => runQuery(readConditions()).catch((e) => showError(`Query failed: ${e.message ?? e}`))
     $('clear-query').onclick = () => { setConditions([]); runQuery([]) }
     $('results').tBodies[0].onclick = (e) => { const tr = e.target.closest('tr[data-shot]'); if (tr) openShot(tr.dataset.shot) }
-    $('shot-close').onclick = () => { $('shot').hidden = true; state.shotId = null; state.signal = null; renderTable(); syncUrl() }
+    $('shot-close').onclick = () => { $('shot').hidden = true; state.shotId = null; state.signal = null; renderTable(); renderScatter(); syncUrl() }
     $('history-btn').onclick = () => $('history').showModal()
     $('history-close').onclick = () => $('history').close()
 
     const p = new URLSearchParams(location.search)
+    state.axes = { x: AXES.some((a) => a.key === p.get('x')) ? p.get('x') : DEFAULT_AXES.x,
+                   y: AXES.some((a) => a.key === p.get('y') && !a.date) ? p.get('y') : DEFAULT_AXES.y }
+    setupAxes()
     const conds = p.get('q') ? JSON.parse(p.get('q')) : []
     setConditions(conds.length ? conds : [{ index: 'campaign', eq: 'M9' }])
     state.phase = 'ready'
